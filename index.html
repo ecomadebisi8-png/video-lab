@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VideoLab — Pick Your Platform</title>
+  <link rel="stylesheet" href="css/shared.css">
+</head>
+<body>
+  <header class="topbar" id="vl-topbar"></header>
+
+  <main class="page">
+    <h1 class="hero-title">Where are we downloading from today?</h1>
+    <p class="hero-sub">Four engines, one product. Each platform gets its own isolated downloader.</p>
+
+    <nav class="hub-grid">
+      <a class="hub-card" href="youtube.html">
+        <div class="hub-icon" style="--c:#ff0033">▶</div>
+        <h2>YouTube</h2>
+        <p>Videos, Shorts, music. Resolution picker + audio-only (mp3).</p>
+        <span class="hub-go">Open engine →</span>
+      </a>
+
+      <a class="hub-card" href="facebook.html">
+        <div class="hub-icon" style="--c:#0866ff">f</div>
+        <h2>Facebook & Instagram</h2>
+        <p>Reels, posts, stories from Meta. One engine for both.</p>
+        <span class="hub-go">Open engine →</span>
+      </a>
+
+      <a class="hub-card" href="others.html">
+        <div class="hub-icon" style="--c:#22c55e">∞</div>
+        <h2>Everything Else</h2>
+        <p>TikTok, X, direct .mp4 links and local files. No API needed for local.</p>
+        <span class="hub-go">Open engine →</span>
+      </a>
+    </nav>
+
+    <section class="card notice">
+      <h3>How the engines work</h3>
+      <p>YouTube and Meta pages talk to a configurable download API (Cobalt class) — public instances by default, your own server later. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
+    </section>
+  </main>
+
+  <footer class="footer" id="vl-footer"></footer>
+  <script src="js/shared.js"></script>
+  <script>VL.ui.chrome('Hub');</script>
+</body>
+</html>

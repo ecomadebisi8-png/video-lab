@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Facebook & Instagram Downloader — VideoLab</title>
+  <link rel="stylesheet" href="css/shared.css">
+</head>
+<body>
+  <header class="topbar" id="vl-topbar"></header>
+
+  <main class="page">
+    <h1 class="page-title"><span class="pt-icon" style="--c:#0866ff">f</span> Meta Engine <small>Facebook + Instagram</small></h1>
+
+    <section class="card">
+      <div class="urlbar">
+        <input id="fb-url" type="url" placeholder="Paste a Facebook or Instagram link (post, reel, story)">
+        <button id="fb-fetch" class="btn primary">Inspect</button>
+      </div>
+      <p class="hint">Accepts facebook.com/watch, /reel, fb.watch, instagram.com/p and /reel.</p>
+      <div id="fb-state" class="state" hidden></div>
+    </section>
+
+    <section id="fb-result" class="card result" hidden>
+      <div class="result-grid">
+        <img id="fb-thumb" class="thumb" alt="Video thumbnail">
+        <div class="result-info">
+          <h2 id="fb-title"></h2>
+          <div id="fb-meta" class="meta-row"></div>
+        </div>
+      </div>
+
+      <h3 class="section-label">Available formats</h3>
+      <div id="fb-formats" class="fmt-list"></div>
+
+      <div class="editor">
+        <label class="field">
+          <span>Filename</span>
+          <input id="fb-filename" type="text">
+        </label>
+        <button id="fb-download" class="btn success">Download</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer" id="vl-footer"></footer>
+  <script src="js/shared.js"></script>
+  <script src="js/facebook-engine.js"></script>
+  <script>VL.ui.chrome('Meta');</script>
+</body>
+</html>

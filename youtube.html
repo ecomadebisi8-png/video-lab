@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YouTube Downloader — VideoLab</title>
+  <link rel="stylesheet" href="css/shared.css">
+</head>
+<body>
+  <header class="topbar" id="vl-topbar"></header>
+
+  <main class="page">
+    <h1 class="page-title"><span class="pt-icon" style="--c:#ff0033">▶</span> YouTube Engine</h1>
+
+    <section class="card">
+      <div class="urlbar">
+        <input id="yt-url" type="url" placeholder="Paste a YouTube link (watch, youtu.be, or Shorts)">
+        <button id="yt-fetch" class="btn primary">Inspect</button>
+      </div>
+      <p class="hint">Tip: public videos work. Private/age-restricted content is rejected by the API.</p>
+      <div id="yt-state" class="state" hidden></div>
+    </section>
+
+    <section id="yt-result" class="card result" hidden>
+      <div class="result-grid">
+        <img id="yt-thumb" class="thumb" alt="Video thumbnail">
+        <div class="result-info">
+          <h2 id="yt-title"></h2>
+          <div id="yt-meta" class="meta-row"></div>
+        </div>
+      </div>
+
+      <h3 class="section-label">Available formats</h3>
+      <div id="yt-formats" class="fmt-list"></div>
+
+      <div class="editor">
+        <label class="field">
+          <span>Filename</span>
+          <input id="yt-filename" type="text">
+        </label>
+        <button id="yt-download" class="btn success">Download</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer" id="vl-footer"></footer>
+  <script src="js/shared.js"></script>
+  <script src="js/youtube-engine.js"></script>
+  <script>VL.ui.chrome('YouTube');</script>
+</body>
+</html>
