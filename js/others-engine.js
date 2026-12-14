@@ -63,8 +63,9 @@
     b.disabled = true; b.textContent = "Inspecting…";
     $("ot-result").hidden = true;
     VL.state.show($("ot-state"), "loading", "Probing link headers…");
-    VL.meta.probe(url).then(function (info) {
-      return VL.meta.scanVideo(url).then(function (v) {
+    var fetchUrl = VL.api.proxyUrl(url); // CORS-safe + Range support
+    VL.meta.probe(fetchUrl).then(function (info) {
+      return VL.meta.scanVideo(fetchUrl).then(function (v) {
         return VL.meta.capture(v.el).then(function (thumb) {
           mountResult({
             url: url,

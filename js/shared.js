@@ -76,10 +76,21 @@ window.VL = (function () {
   };
 
   /* ---- resolve API (Cobalt class, configurable endpoint) ---- */
-  var DEFAULT_API = "https://cobalt-api.arawno.icu/";
+  var DEFAULT_API = "https://video-lab-api.ecomadebisi8-94e.workers.dev/api/v1/resolve";
+  var API_ORIGIN = function () {
+    var e = VL.api.endpoint();
+    return e.replace(/\/api\/v1\/.*$/, "");
+  };
   VL.api = {
     endpoint: function () {
       return localStorage.getItem("vl_api_endpoint") || DEFAULT_API;
+    },
+    proxyUrl: function (url) {
+      // route cross-origin http(s) URLs through the worker proxy (CORS-safe + Range support)
+      if (/^(blob:|data:)/.test(url)) return url;
+      try { var u = new URL(url, location.href); } catch (e) { return url; }
+      if (u.origin === location.origin) return url;
+      return API_ORIGIN() + "/api/v1/proxy?url=" + encodeURIComponent(u.toString());
     },
     setEndpoint: function (u) { localStorage.setItem("vl_api_endpoint", u); },
     instanceName: function () {
@@ -120,7 +131,8 @@ window.VL = (function () {
   /* ---- download helper (fetch to blob so we can force the filename) ---- */
   VL.download = {
     save: function (url, filename) {
-      return fetch(url).then(function (r) {
+      var target = VL.api.proxyUrl(url);
+      return fetch(target).then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.blob();
       }).then(function (blob) {
