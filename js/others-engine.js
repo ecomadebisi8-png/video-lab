@@ -46,7 +46,8 @@
     var name = $("ot-filename").value.trim() || "video";
     var b = $("ot-download");
     b.disabled = true; b.textContent = "Preparing…";
-    VL.download.save(S.data.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail })
+    var plat = /^(blob:|data:)/.test(S.data.url) ? "local" : (S.fromApi ? "other" : "link");
+    VL.download.save(S.data.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail, platform: plat })
       .then(function () { VL.state.show($("ot-state"), "success", "Download started — check your browser downloads."); })
       .catch(function (e) { VL.state.show($("ot-state"), "error", "Download failed: " + (e.message || "unknown error") + (e.cors ? " (host blocks browsers — use another link)" : "")); })
       .finally(function () { b.disabled = false; b.textContent = "Download"; });
@@ -54,6 +55,7 @@
 
 // ---- direct link mode ----
   function loadDirect() {
+    S.fromApi = false;
     var url = $("ot-url").value.trim();
     if (!/^https?:\/\//i.test(url)) {
       VL.state.show($("ot-state"), "error", "Paste a full http(s) link.");
@@ -85,6 +87,7 @@
 
   // ---- local file mode ----
   function loadLocal(file) {
+    S.fromApi = false;
     if (!file) return;
     S.localFile = file;
     if (S.localURL) URL.revokeObjectURL(S.localURL);
@@ -111,6 +114,7 @@
 
   // ---- API mode (tiktok / x / others via endpoint) ----
   function loadApi() {
+    S.fromApi = true;
     var url = $("ot-api-url").value.trim();
     if (!/^https?:\/\//i.test(url)) {
       VL.state.show($("ot-state"), "error", "Paste a full link.");

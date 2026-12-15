@@ -144,7 +144,7 @@
         VL.state.show($("yt-state"), "loading", "Downloading " + (res.quality || f.quality) + " (" + (res.file_size_str || "…") + ")…");
         return VL.download.save(res.url, res.filename || name, {
           title: S.data.title || name, thumbnail: S.data.thumbnail,
-          expected: res.file_size, status: "downloading " + (res.quality || f.quality) + "…"
+          expected: res.file_size, platform: "youtube", status: "downloading " + (res.quality || f.quality) + "…"
         });
       }).then(function () { done("HD download started — check your browser downloads."); })
         .catch(function (e) { fail(e, "Build/download"); });
@@ -194,7 +194,7 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-      VL.ui.tray.done(name + " saved");
+      VL.ui.tray.done(name + " saved", { name: name, size: out.size, platform: "youtube" });
       done("HD video download started — check your browser downloads.");
     })
       .catch(function (e) { fail(e, "Video merge/download"); });

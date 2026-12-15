@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VideoLab — Pick Your Platform</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/shared.css?v=3">
+  <link rel="stylesheet" href="css/shared.css?v=4">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
@@ -16,35 +16,69 @@
 
     <nav class="hub-grid">
       <a class="hub-card" href="youtube.html" style="--c:#ff0033">
-        <div class="hub-icon">▶</div>
-        <h2>YouTube</h2>
-        <p>Videos, Shorts, music. Resolution picker up to 1080p, audio-only (mp3), live download progress.</p>
-        <span class="hub-go">Open engine →</span>
+        <div class="hub-art" aria-hidden="true">
+          <svg viewBox="0 0 120 80" fill="none">
+            <rect x="12" y="14" width="96" height="52" rx="12" stroke="currentColor" stroke-width="3"/>
+            <path d="M53 30 L74 40 L53 50 Z" fill="currentColor"/>
+            <rect x="30" y="58" width="60" height="5" rx="2.5" fill="currentColor" opacity=".35"/>
+            <circle cx="30" cy="60.5" r="5.5" fill="currentColor"/>
+            <rect x="88" y="26" width="12" height="4" rx="2" fill="currentColor" opacity=".6"/>
+            <rect x="88" y="35" width="12" height="4" rx="2" fill="currentColor" opacity=".6"/>
+          </svg>
+        </div>
+        <div class="hub-body">
+          <h2>YouTube</h2>
+          <p>Videos, Shorts, music. Resolution picker up to 1080p, audio-only (mp3), live download progress.</p>
+          <span class="hub-go">Open engine →</span>
+        </div>
       </a>
 
       <a class="hub-card" href="facebook.html" style="--c:#0866ff">
-        <div class="hub-icon">f</div>
-        <h2>Facebook & Instagram</h2>
-        <p>Reels, posts, stories from Meta. One engine for both, with real format options.</p>
-        <span class="hub-go">Open engine →</span>
+        <div class="hub-art" aria-hidden="true">
+          <svg viewBox="0 0 120 80" fill="none">
+            <path d="M18 16 h44 a10 10 0 0 1 10 10 v20 a10 10 0 0 1 -10 10 H38 l-12 10 V26 a10 10 0 0 1 10 -10 z" stroke="currentColor" stroke-width="3"/>
+            <path d="M102 16 h-34 a10 10 0 0 0 -10 10 v20 a10 10 0 0 0 10 10 h14 l12 10 V26 a10 10 0 0 1 10 -10 z" fill="var(--bg2)" stroke="currentColor" stroke-width="3"/>
+            <path d="M66 32 L80 38.5 L66 45 Z" fill="currentColor"/>
+            <circle cx="30" cy="26" r="2.5" fill="currentColor" opacity=".6"/>
+            <circle cx="38" cy="26" r="2.5" fill="currentColor" opacity=".6"/>
+            <circle cx="46" cy="26" r="2.5" fill="currentColor" opacity=".6"/>
+          </svg>
+        </div>
+        <div class="hub-body">
+          <h2>Facebook & Instagram</h2>
+          <p>Reels, posts, stories from Meta. One engine for both, with real format options.</p>
+          <span class="hub-go">Open engine →</span>
+        </div>
       </a>
 
       <a class="hub-card" href="others.html" style="--c:#22c55e">
-        <div class="hub-icon">∞</div>
-        <h2>Everything Else</h2>
-        <p>TikTok, X, direct video links and local files. Local files never leave your device.</p>
-        <span class="hub-go">Open engine →</span>
+        <div class="hub-art" aria-hidden="true">
+          <svg viewBox="0 0 120 80" fill="none">
+            <circle cx="56" cy="40" r="26" stroke="currentColor" stroke-width="3"/>
+            <ellipse cx="56" cy="40" rx="11" ry="26" stroke="currentColor" stroke-width="2.5" opacity=".7"/>
+            <path d="M30 40 h52" stroke="currentColor" stroke-width="2.5" opacity=".7"/>
+            <path d="M36 30 Q56 38 76 30" stroke="currentColor" stroke-width="2.5" opacity=".7"/>
+            <path d="M36 51 Q56 43 76 51" stroke="currentColor" stroke-width="2.5" opacity=".7"/>
+            <circle cx="96" cy="22" r="5" fill="currentColor"/>
+            <circle cx="96" cy="22" r="9" stroke="currentColor" stroke-width="2" opacity=".5"/>
+          </svg>
+        </div>
+        <div class="hub-body">
+          <h2>Everything Else</h2>
+          <p>TikTok, X, direct video links and local files. Local files never leave your device.</p>
+          <span class="hub-go">Open engine →</span>
+        </div>
       </a>
     </nav>
 
     <section class="card notice">
       <h3>How the engines work</h3>
-      <p>YouTube, Meta and TikTok/X pages talk to the <b>VideoLab API worker</b> — a Cloudflare Worker that resolves links through your own provider keys and streams every byte back CORS-safe, with a live progress tray. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
+      <p>YouTube, Meta and TikTok/X pages talk to the <b>VideoLab API worker</b> — a Cloudflare Worker that resolves links through your own provider keys and streams every byte back CORS-safe, with a live progress tray and a recent downloads list. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
     </section>
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=3"></script>
+  <script src="js/shared.js?v=4"></script>
   <script>VL.ui.chrome('Hub');</script>
 </body>
 </html>

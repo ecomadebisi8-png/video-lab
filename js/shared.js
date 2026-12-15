@@ -29,7 +29,33 @@ window.VL = (function () {
     }
   };
 
-  /* ---- live download tray (progress + preview) ---- */
+  /* ---- recent downloads (localStorage, persists across pages) ---- */
+  VL.history = {
+    KEY: "vl_recent_downloads",
+    list: function () {
+      try { return JSON.parse(localStorage.getItem(this.KEY) || "[]"); } catch (e) { return []; }
+    },
+    add: function (item) {
+      if (!item || !item.name) return;
+      var list = this.list().filter(function (x) { return !(x.name === item.name && x.size === item.size); });
+      list.unshift({ name: item.name, size: item.size || null, platform: item.platform || "other", at: Date.now() });
+      try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { /* storage full/blocked — history is a nice-to-have */ }
+    },
+    clear: function () { try { localStorage.removeItem(this.KEY); } catch (e) {} },
+    ext: function (name) {
+      var m = String(name || "").match(/\.([a-z0-9]{2,5})$/i);
+      return m ? m[1].toUpperCase() : "FILE";
+    },
+    ago: function (ts) {
+      var s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+      if (s < 60) return s + "s ago";
+      var m = Math.floor(s / 60); if (m < 60) return m + "m ago";
+      var h = Math.floor(m / 60); if (h < 24) return h + "h ago";
+      return Math.floor(h / 24) + "d ago";
+    }
+  };
+
+  /* ---- live download tray (progress + preview + recent list) ---- */
   VL.ui.tray = {
     el: null,
     _t: null, _loaded: 0, _timer: null,
@@ -46,11 +72,52 @@ window.VL = (function () {
         '<button class="dl-close" title="Dismiss">&times;</button>' +
         "</div>" +
         '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
-        '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">queued</span><span class="dl-speed"></span></div>';
+        '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">queued</span><span class="dl-speed"></span></div>' +
+        '<div class="dl-recent">' +
+        '<div class="dl-recent-head"><span>Recent</span><button class="dl-clear" type="button">clear</button></div>' +
+        '<div class="dl-recent-list"></div>' +
+        "</div>";
       document.body.appendChild(t);
       t.querySelector(".dl-close").onclick = function () { VL.ui.tray.hide(); };
+      t.querySelector(".dl-clear").onclick = function () {
+        VL.history.clear();
+        VL.ui.tray.renderRecent();
+        if (t.classList.contains("done")) VL.ui.tray.hide();
+      };
+      // hovering the tray pauses auto-hide
+      t.addEventListener("mouseenter", function () { if (VL.ui.tray._timer) { clearTimeout(VL.ui.tray._timer); VL.ui.tray._timer = null; } });
+      t.addEventListener("mouseleave", function () {
+        if (VL.ui.tray.el && !VL.ui.tray.el.hidden && VL.ui.tray.el.classList.contains("done")) {
+          VL.ui.tray._timer = setTimeout(function () { VL.ui.tray.hide(); }, 4000);
+        }
+      });
       this.el = t;
+      this.renderRecent();
       return t;
+    },
+    renderRecent: function () {
+      var t = this.ensure();
+      var list = VL.history.list();
+      var box = t.querySelector(".dl-recent-list");
+      box.innerHTML = "";
+      if (!list.length) { t.classList.remove("has-recent"); return; }
+      t.classList.add("has-recent");
+      list.slice(0, 5).forEach(function (x) {
+        var row = document.createElement("div");
+        row.className = "dl-recent-item";
+        var ext = document.createElement("span");
+        ext.className = "ri-ext p-" + x.platform;
+        ext.textContent = VL.history.ext(x.name);
+        var nm = document.createElement("span");
+        nm.className = "ri-name";
+        nm.textContent = x.name;
+        nm.title = x.name;
+        var meta = document.createElement("span");
+        meta.className = "ri-meta";
+        meta.textContent = (x.size ? VL.fmt.bytes(x.size) + " · " : "") + VL.history.ago(x.at);
+        row.appendChild(ext); row.appendChild(nm); row.appendChild(meta);
+        box.appendChild(row);
+      });
     },
     show: function (o) {
       o = o || {};
@@ -89,7 +156,7 @@ window.VL = (function () {
         this._t = now; this._loaded = loaded;
       }
     },
-    done: function (msg) {
+    done: function (msg, file) {
       var t = this.ensure();
       t.classList.add("done");
       t.querySelector(".dl-fill").className = "dl-fill done";
@@ -98,7 +165,12 @@ window.VL = (function () {
       t.querySelector(".dl-status").textContent = msg || "saved to your downloads";
       t.querySelector(".dl-bytes").textContent = "complete";
       t.querySelector(".dl-speed").textContent = "";
-      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, 5000);
+      if (file && file.name) {
+        VL.history.add(file);
+        this.renderRecent();
+      }
+      var self = this;
+      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, file && file.name ? 7000 : 5000);
     },
     error: function (msg) {
       var t = this.ensure();
@@ -296,7 +368,9 @@ window.VL = (function () {
         document.body.appendChild(a);
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-        if (useTray) VL.ui.tray.done(filename + " saved (" + VL.fmt.bytes(res.size) + ")");
+        if (useTray) VL.ui.tray.done(filename + " saved (" + VL.fmt.bytes(res.size) + ")", {
+          name: filename, size: res.size, platform: opts.platform || "other"
+        });
       }).catch(function (e) {
         e.message = (e.message || "fetch failed") + (e.message && e.message.indexOf("HTTP 403") >= 0 ? " (host may block proxy fetches — open the link directly)" : "");
         if (useTray) VL.ui.tray.error(e.message);
