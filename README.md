@@ -31,6 +31,8 @@ Built by Temiloluwa. Vanilla HTML/CSS/JS — zero build step, zero dependencies.
 2. YouTube returns a quality picker (144p–1080p + audio) marked `needsCreate`; on Download the page calls `VL.api.create(url, quality)` and the worker builds the rendition and returns a signed link
 3. Every byte (direct provider URLs and built renditions) is streamed back through the worker's CORS proxy
 
+**Live download tray:** every download shows a preview card (thumbnail + title) with a progress bar, percentage (0 → 100), MB downloaded / total and live speed. The tray auto-dismisses when the file lands in your downloads.
+
 No endpoint configuration is needed in the browser anymore — the default is the live worker. (Power users can still point `vl_api_endpoint` at their own cobalt-class instance via `VL.api.setEndpoint()`.)
 
 **If a provider is down:** the worker fails over automatically (401/402/403/429/5xx → next provider). Content that genuinely cannot be fetched (private, deleted, login-walled) returns a clear message instead of a scary error.
