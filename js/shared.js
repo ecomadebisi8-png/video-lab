@@ -149,6 +149,41 @@ window.VL = (function () {
     }
   };
 
+  /* ---- ffmpeg.wasm muxer (lazy: only loads when a video merge is needed) ---- */
+  VL.mux = {
+    _ffmpeg: null,
+    load: function () {
+      if (VL.mux._ffmpeg) return Promise.resolve(VL.mux._ffmpeg);
+      return import("https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js").then(function (mod) {
+        var FFmpeg = mod.FFmpeg;
+        var ff = new FFmpeg();
+        var toBlobURL = function (url, mime) {
+          return fetch(url).then(function (r) { return r.blob(); }).then(function (b) { return URL.createObjectURL(b); });
+        };
+        return ff.load({
+          classWorkerURL: toBlobURL("https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js", "text/javascript"),
+          coreURL: toBlobURL("https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js", "text/javascript"),
+          wasmURL: toBlobURL("https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm", "application/wasm")
+        }).then(function () { VL.mux._ffmpeg = ff; return ff; });
+      });
+    },
+    mergeToMp4: function (videoBlob, audioBlob, audioExt) {
+      return VL.mux.load().then(function (ff) {
+        var vext = "mp4";
+        return Promise.all([
+          ff.writeFile("v." + vext, new Uint8Array(videoBlob)),
+          ff.writeFile("a." + audioExt, new Uint8Array(audioBlob))
+        ]).then(function () {
+          return ff.exec(["-i", "v." + vext, "-i", "a." + audioExt, "-c", "copy", "-movflags", "+faststart", "out.mp4"]);
+        }).then(function () {
+          return ff.readFile("out.mp4");
+        }).then(function (data) {
+          return new Blob([data.buffer], { type: "video/mp4" });
+        });
+      });
+    }
+  };
+
   /* ---- metadata probing (direct links + local files) ---- */
   VL.meta = {
     probe: function (url) {
@@ -158,24 +193,34 @@ window.VL = (function () {
       });
     },
     scanVideo: function (url) {
-      return new Promise(function (resolve, reject) {
-        var v = document.createElement("video");
-        v.preload = "metadata";
-        v.crossOrigin = "anonymous";
-        v.muted = true;
-        var done = false;
-        v.onloadedmetadata = function () {
-          done = true;
-          var res = "";
-          if (v.videoWidth) res = v.videoWidth + "×" + v.videoHeight;
-          resolve({ el: v, duration: v.duration, resolution: res, size: null });
-        };
-        v.onerror = function () {
-          if (!done) reject(new Error("Cannot load video metadata (CORS or unsupported format)"));
-        };
-        setTimeout(function () { if (!done) reject(new Error("Timed out loading metadata")); }, 15000);
-        v.src = url;
-      });
+      function start(src, cors) {
+        return new Promise(function (resolve, reject) {
+          var v = document.createElement("video");
+          v.preload = "metadata";
+          v.muted = true;
+          if (cors) v.crossOrigin = "anonymous";
+          var done = false;
+          v.onloadedmetadata = function () {
+            done = true;
+            var res = "";
+            if (v.videoWidth) res = v.videoWidth + "×" + v.videoHeight;
+            resolve({ el: v, duration: v.duration, resolution: res, size: null });
+          };
+          v.onerror = function () {
+            if (!done) reject(new Error("Cannot load video metadata (unsupported format)"));
+          };
+          setTimeout(function () { if (!done) reject(new Error("Timed out loading metadata")); }, 20000);
+          v.src = src;
+        });
+      }
+      // blob:/data:/same-origin → load directly; cross-origin → fetch via proxy to a
+      // same-origin blob first (removes every CORS edge case from the video element)
+      if (/^(blob:|data:)/.test(url)) return start(url, false);
+      try { var u = new URL(url, location.href); } catch (e) { return Promise.reject(new Error("Bad URL")); }
+      if (u.origin === location.origin) return start(url, true);
+      return fetch(VL.api.proxyUrl(url))
+        .then(function (r) { if (!r.ok) throw new Error("Proxy returned HTTP " + r.status); return r.blob(); })
+        .then(function (b) { return start(URL.createObjectURL(b), false); });
     },
     capture: function (videoEl) {
       return new Promise(function (resolve) {
