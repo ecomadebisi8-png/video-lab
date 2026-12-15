@@ -108,9 +108,12 @@ window.VL = (function () {
           audioFormat: opts.audioFormat || "mp3"
         })
       }).then(function (r) {
-        if (!r.ok) throw new Error("API returned HTTP " + r.status);
-        return r.json();
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j && j.error) || ("API returned HTTP " + r.status));
+          return j;
+        });
       }).then(function (j) {
+        // legacy cobalt-class shape
         if (j.status === "error") throw new Error(j.error && j.error.code ? j.error.code : "API error");
         if (j.status === "picker" && j.picker && j.picker.length) {
           var first = j.picker[0];
@@ -120,10 +123,34 @@ window.VL = (function () {
             formats: j.picker.map(function (p, i) { return { tag: "Pick " + (i + 1), note: p.type || "video", url: p.url }; })
           };
         }
+        // v1.1.0 normalized provider-router shape: formats picker (+ needsCreate for YouTube)
+        if (j.formats) {
+          var direct = j.formats.filter(function (f) { return !!f.url; });
+          return {
+            url: j.url || (direct.length ? direct[0].url : null),
+            title: j.title || "video", filename: j.filename || null,
+            thumbnail: j.thumbnail || null, size: null,
+            duration: j.duration || null, author: j.author || null,
+            needsCreate: !!j.needsCreate, formats: j.formats, source: j.source || null
+          };
+        }
         return {
           url: j.url, title: j.filename || "video", filename: j.filename,
           thumbnail: null, size: null, duration: null
         };
+      });
+    },
+    // v1.1.0: ask the worker to BUILD a rendition (YouTube) and return a signed tunnel link
+    create: function (url, quality) {
+      return fetch(API_ORIGIN() + "/api/v1/create", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url, quality: quality || "720p" })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j && j.error) || ("API returned HTTP " + r.status));
+          return j;
+        });
       });
     }
   };

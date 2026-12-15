@@ -121,6 +121,10 @@
     $("ot-result").hidden = true;
     VL.state.show($("ot-state"), "loading", "Fetching metadata from the resolve API…");
     VL.api.resolve(url).then(function (d) {
+      if (!d.url && d.needsCreate) {
+        VL.state.show($("ot-state"), "error", "This link needs the YouTube engine (youtube.html) — it builds renditions there.");
+        return;
+      }
       mountResult(d);
       VL.state.show($("ot-state"), "success", "Metadata loaded.");
     }).catch(function (err) {

@@ -1,10 +1,10 @@
-/* VideoLab — Meta engine (Facebook + Instagram) — isolated */
+/* VideoLab — Meta engine (Facebook + Instagram) — isolated
+   v1.1.0: metadata + real formats come from the VideoLab API worker (provider router) */
 (function () {
   "use strict";
-  var S = { mode: "video" };
+  var S = { mode: "video", data: null, selected: null };
 
   var $ = function (id) { return document.getElementById(id); };
-
   function isMeta(u) { return VL.validators.meta(u); }
 
   function load() {
@@ -16,7 +16,7 @@
     var b = $("fb-fetch");
     b.disabled = true; b.textContent = "Inspecting…";
     $("fb-result").hidden = true;
-    VL.state.show($("fb-state"), "loading", "Fetching metadata from the resolve API…");
+    VL.state.show($("fb-state"), "loading", "Fetching metadata from the VideoLab API…");
     VL.api.resolve(url).then(function (d) {
       S.data = d; S.mode = "video";
       render(d);
@@ -28,43 +28,59 @@
     }).finally(function () { b.disabled = false; b.textContent = "Inspect"; });
   }
 
+  function realFormats(d) {
+    return (d.formats || []).filter(function (f) { return !!f.url; });
+  }
+
   function render(d) {
     $("fb-result").hidden = false;
     $("fb-thumb").src = d.thumbnail || "";
     $("fb-title").textContent = d.title || "Untitled clip";
     $("fb-meta").innerHTML = "";
     if (d.duration) $("fb-meta").appendChild(VL.ui.badge(VL.fmt.duration(d.duration), "good"));
-    if (d.size) $("fb-meta").appendChild(VL.ui.badge(VL.fmt.bytes(d.size)));
-    $("fb-meta").appendChild(VL.ui.badge("via " + VL.api.instanceName()));
+    $("fb-meta").appendChild(VL.ui.badge("via " + (d.source || VL.api.instanceName())));
+
     var box = $("fb-formats");
     box.innerHTML = "";
-    [{ tag: "Video", note: d.size ? VL.fmt.bytes(d.size) + " · MP4" : "MP4 · best available", mode: "video" },
-     { tag: "Audio", note: "MP3 · audio only", mode: "audio" }].forEach(function (f) {
+    var fmts = realFormats(d);
+    if (!fmts.length) {
+      fmts = [{ tag: "Video", note: "MP4 · best available", kind: "video", url: d.url }];
+    }
+    S.selected = fmts[0];
+    fmts.forEach(function (f) {
       var el = document.createElement("div");
-      el.className = "fmt" + (S.mode === f.mode ? " selected" : "");
+      el.className = "fmt" + (S.selected === f ? " selected" : "");
       el.innerHTML = '<span class="fmt-tag"></span><span class="fmt-note"></span>';
-      el.querySelector(".fmt-tag").textContent = f.tag;
-      el.querySelector(".fmt-note").textContent = f.note;
+      el.querySelector(".fmt-tag").textContent = f.kind === "audio" ? "Audio" : (f.tag || "Video");
+      el.querySelector(".fmt-note").textContent = f.note || "";
       el.onclick = function () {
-        S.mode = f.mode;
+        S.selected = f;
         box.querySelectorAll(".fmt").forEach(function (n) { n.classList.remove("selected"); });
         el.classList.add("selected");
       };
       box.appendChild(el);
     });
+
     $("fb-filename").value = (d.filename || d.title || "meta-video").replace(/[\\/:*?"<>|]+/g, "_");
-    if (!/\.(mp4|mp3|webm)$/i.test($("fb-filename").value)) $("fb-filename").value += S.mode === "audio" ? ".mp3" : ".mp4";
+    if (!/\.(mp4|mp3|webm|m4a)$/i.test($("fb-filename").value)) {
+      $("fb-filename").value += S.selected.kind === "audio" ? ".mp3" : ".mp4";
+    }
   }
 
   function download() {
-    var url = $("fb-url").value.trim();
     var name = $("fb-filename").value.trim() || "video.mp4";
     var b = $("fb-download");
     b.disabled = true; b.textContent = "Preparing…";
-    var p = (S.mode === "video")
-      ? VL.download.save(S.data.url, name)
-      : VL.api.resolve(url, { downloadMode: "audio", audioFormat: "mp3" }).then(function (d) { return VL.download.save(d.url, name.endsWith(".mp3") ? name : name.replace(/\.[^.]+$/, "") + ".mp3"); });
-    p.then(function () { VL.state.show($("fb-state"), "success", "Download started — check your browser downloads."); })
+    var target = S.selected && S.selected.url ? S.selected.url : (S.data && S.data.url);
+    if (!target) {
+      VL.state.show($("fb-state"), "error", "No direct file on this result — inspect the link again.");
+      b.disabled = false; b.textContent = "Download";
+      return;
+    }
+    var isAudio = S.selected && S.selected.kind === "audio";
+    if (isAudio && !/\.(mp3|m4a)$/i.test(name)) name = name.replace(/\.[^.]+$/, "") + ".mp3";
+    VL.download.save(target, name)
+      .then(function () { VL.state.show($("fb-state"), "success", "Download started — check your browser downloads."); })
       .catch(function (e) { VL.state.show($("fb-state"), "error", "Download failed: " + (e.message || "unknown error")); })
       .finally(function () { b.disabled = false; b.textContent = "Download"; });
   }
