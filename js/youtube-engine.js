@@ -141,7 +141,11 @@
       VL.state.show($("yt-state"), "loading", "Building your rendition server-side…");
       VL.api.create(S.url, f.quality).then(function (res) {
         b.textContent = "Downloading…";
-        return VL.download.save(res.url, res.filename || name);
+        VL.state.show($("yt-state"), "loading", "Downloading " + (res.quality || f.quality) + " (" + (res.file_size_str || "…") + ")…");
+        return VL.download.save(res.url, res.filename || name, {
+          title: S.data.title || name, thumbnail: S.data.thumbnail,
+          expected: res.file_size, status: "downloading " + (res.quality || f.quality) + "…"
+        });
       }).then(function () { done("HD download started — check your browser downloads."); })
         .catch(function (e) { fail(e, "Build/download"); });
       return;
@@ -150,7 +154,8 @@
     // provider returned direct URLs (fallback engine): audio is a single file
     if (f.kind === "audio") {
       b.textContent = "Downloading audio…";
-      VL.download.save(f.url, name).then(function () { done("Audio download started — check your browser downloads."); })
+      VL.download.save(f.url, name, { title: name, thumbnail: S.data.thumbnail, expected: f.size })
+        .then(function () { done("Audio download started — check your browser downloads."); })
         .catch(function (e) { fail(e, "Audio download"); });
       return;
     }
@@ -160,23 +165,38 @@
     for (var i = 0; i < S.formats.length; i++) if (S.formats[i].kind === "audio" && S.formats[i].url) { audio = S.formats[i]; break; }
     if (!audio) {
       b.textContent = "Downloading video…";
-      VL.download.save(f.url, name).then(function () { done("Download started (video only, no audio stream available)."); })
+      VL.download.save(f.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail, expected: f.size })
+        .then(function () { done("Download started (video only, no audio stream available)."); })
         .catch(function (e) { fail(e, "Video download"); });
       return;
     }
 
     b.textContent = "Loading muxer…";
     VL.state.show($("yt-state"), "loading", "Downloading video + audio streams through the proxy…");
+    var mv = 0, ma = 0, tv = 0, ta = 0;
+    function combined() {
+      var loaded = mv + ma, total = tv + ta;
+      VL.ui.tray.update({ loaded: loaded, total: total > 0 ? total : 0, status: "downloading streams…" });
+    }
+    VL.ui.tray.show({ title: S.data.title || name, thumbnail: S.data.thumbnail, status: "downloading streams…" });
     Promise.all([
-      fetch(VL.api.proxyUrl(f.url)).then(function (r) { if (!r.ok) throw new Error("video stream HTTP " + r.status); return r.blob(); }),
-      fetch(VL.api.proxyUrl(audio.url)).then(function (r) { if (!r.ok) throw new Error("audio stream HTTP " + r.status); return r.blob(); })
+      VL.download.fetchBlob(f.url, function (p) { mv = p.loaded; tv = p.total; combined(); }, f.size),
+      VL.download.fetchBlob(audio.url, function (p) { ma = p.loaded; ta = p.total; combined(); }, audio.size)
     ]).then(function (blobs) {
       b.textContent = "Merging…";
       VL.state.show($("yt-state"), "loading", "Merging video + audio (ffmpeg.wasm)…");
-      return VL.mux.mergeToMp4(blobs[0], blobs[1], audio.quality === "mp3" || audio.ext === "mp3" ? "mp3" : "m4a");
+      VL.ui.tray.update({ loaded: tv + ta, total: tv + ta, status: "merging video + audio…" });
+      return VL.mux.mergeToMp4(blobs[0].blob, blobs[1].blob, audio.quality === "mp3" || audio.ext === "mp3" ? "mp3" : "m4a");
     }).then(function (out) {
-      return VL.download.save(URL.createObjectURL(out), name);
-    }).then(function () { done("HD video download started — check your browser downloads."); })
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(out);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      VL.ui.tray.done(name + " saved");
+      done("HD video download started — check your browser downloads.");
+    })
       .catch(function (e) { fail(e, "Video merge/download"); });
   }
 

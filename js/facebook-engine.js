@@ -79,7 +79,7 @@
     }
     var isAudio = S.selected && S.selected.kind === "audio";
     if (isAudio && !/\.(mp3|m4a)$/i.test(name)) name = name.replace(/\.[^.]+$/, "") + ".mp3";
-    VL.download.save(target, name)
+    VL.download.save(target, name, { title: S.data.title || name, thumbnail: S.data.thumbnail })
       .then(function () { VL.state.show($("fb-state"), "success", "Download started — check your browser downloads."); })
       .catch(function (e) { VL.state.show($("fb-state"), "error", "Download failed: " + (e.message || "unknown error")); })
       .finally(function () { b.disabled = false; b.textContent = "Download"; });

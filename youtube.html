@@ -4,20 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>YouTube Downloader — VideoLab</title>
-  <link rel="stylesheet" href="css/shared.css?v=2">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/shared.css?v=3">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
 
   <main class="page">
-    <h1 class="page-title"><span class="pt-icon" style="--c:#ff0033">▶</span> YouTube Engine</h1>
+    <h1 class="page-title"><span class="pt-icon" style="--c:#ff0033">▶</span> YouTube Engine <small>videos · Shorts · audio</small></h1>
 
     <section class="card">
       <div class="urlbar">
         <input id="yt-url" type="url" placeholder="Paste a YouTube link (watch, youtu.be, or Shorts)">
         <button id="yt-fetch" class="btn primary">Inspect</button>
       </div>
-      <p class="hint">Tip: public videos work. Private/age-restricted content is rejected by the API.</p>
+      <p class="hint">Public videos work. Private or age-restricted content is rejected by the provider.</p>
       <div id="yt-state" class="state" hidden></div>
     </section>
 
@@ -44,8 +45,8 @@
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=2"></script>
-  <script src="js/youtube-engine.js?v=2"></script>
+  <script src="js/shared.js?v=3"></script>
+  <script src="js/youtube-engine.js?v=3"></script>
   <script>VL.ui.chrome('YouTube');</script>
 </body>
 </html>

@@ -46,7 +46,7 @@
     var name = $("ot-filename").value.trim() || "video";
     var b = $("ot-download");
     b.disabled = true; b.textContent = "Preparing…";
-    VL.download.save(S.data.url, name)
+    VL.download.save(S.data.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail })
       .then(function () { VL.state.show($("ot-state"), "success", "Download started — check your browser downloads."); })
       .catch(function (e) { VL.state.show($("ot-state"), "error", "Download failed: " + (e.message || "unknown error") + (e.cors ? " (host blocks browsers — use another link)" : "")); })
       .finally(function () { b.disabled = false; b.textContent = "Download"; });

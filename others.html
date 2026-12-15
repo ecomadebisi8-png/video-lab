@@ -4,13 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Everything Else Downloader — VideoLab</title>
-  <link rel="stylesheet" href="css/shared.css?v=2">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/shared.css?v=3">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
 
   <main class="page">
-    <h1 class="page-title"><span class="pt-icon" style="--c:#22c55e">∞</span> Generic Engine</h1>
+    <h1 class="page-title"><span class="pt-icon" style="--c:#22c55e">∞</span> Generic Engine <small>links · platforms · files</small></h1>
 
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="link" role="tab">Direct link</button>
@@ -21,10 +22,10 @@
     <!-- TAB: DIRECT LINK -->
     <section id="tab-link" class="card tab-pane active">
       <div class="urlbar">
-        <input id="ot-url" type="url" placeholder="Paste a direct .mp4 / .webm link (CORS-friendly hosts only)">
+        <input id="ot-url" type="url" placeholder="Paste a direct .mp4 / .webm link">
         <button id="ot-fetch" class="btn primary">Inspect</button>
       </div>
-      <p class="hint">Works with any host that sends CORS headers. Blocked hosts show a clear error.</p>
+      <p class="hint">The link is probed and streamed through the API proxy, so blocked hosts still work.</p>
     </section>
 
     <!-- TAB: API -->
@@ -33,7 +34,7 @@
         <input id="ot-api-url" type="url" placeholder="Paste a TikTok, X/Twitter or other supported link">
         <button id="ot-api-fetch" class="btn primary">Inspect</button>
       </div>
-      <p class="hint">Goes through the configurable API. Metadata comes back from the service.</p>
+      <p class="hint">Resolved by the VideoLab API provider router — metadata comes back from the service.</p>
     </section>
 
     <!-- TAB: LOCAL -->
@@ -70,8 +71,8 @@
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=2"></script>
-  <script src="js/others-engine.js?v=2"></script>
+  <script src="js/shared.js?v=3"></script>
+  <script src="js/others-engine.js?v=3"></script>
   <script>VL.ui.chrome('Others');</script>
 </body>
 </html>

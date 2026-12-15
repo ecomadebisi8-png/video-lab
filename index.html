@@ -4,46 +4,47 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VideoLab — Pick Your Platform</title>
-  <link rel="stylesheet" href="css/shared.css?v=2">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/shared.css?v=3">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
 
   <main class="page">
     <h1 class="hero-title">Where are we downloading from today?</h1>
-    <p class="hero-sub">Four engines, one product. Each platform gets its own isolated downloader.</p>
+    <p class="hero-sub">Four engines, one product. Each platform gets its own isolated downloader, and every engine runs on the VideoLab API worker.</p>
 
     <nav class="hub-grid">
-      <a class="hub-card" href="youtube.html">
-        <div class="hub-icon" style="--c:#ff0033">▶</div>
+      <a class="hub-card" href="youtube.html" style="--c:#ff0033">
+        <div class="hub-icon">▶</div>
         <h2>YouTube</h2>
-        <p>Videos, Shorts, music. Resolution picker + audio-only (mp3).</p>
+        <p>Videos, Shorts, music. Resolution picker up to 1080p, audio-only (mp3), live download progress.</p>
         <span class="hub-go">Open engine →</span>
       </a>
 
-      <a class="hub-card" href="facebook.html">
-        <div class="hub-icon" style="--c:#0866ff">f</div>
+      <a class="hub-card" href="facebook.html" style="--c:#0866ff">
+        <div class="hub-icon">f</div>
         <h2>Facebook & Instagram</h2>
-        <p>Reels, posts, stories from Meta. One engine for both.</p>
+        <p>Reels, posts, stories from Meta. One engine for both, with real format options.</p>
         <span class="hub-go">Open engine →</span>
       </a>
 
-      <a class="hub-card" href="others.html">
-        <div class="hub-icon" style="--c:#22c55e">∞</div>
+      <a class="hub-card" href="others.html" style="--c:#22c55e">
+        <div class="hub-icon">∞</div>
         <h2>Everything Else</h2>
-        <p>TikTok, X, direct .mp4 links and local files. No API needed for local.</p>
+        <p>TikTok, X, direct video links and local files. Local files never leave your device.</p>
         <span class="hub-go">Open engine →</span>
       </a>
     </nav>
 
     <section class="card notice">
       <h3>How the engines work</h3>
-      <p>YouTube and Meta pages talk to a configurable download API (Cobalt class) — public instances by default, your own server later. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
+      <p>YouTube, Meta and TikTok/X pages talk to the <b>VideoLab API worker</b> — a Cloudflare Worker that resolves links through your own provider keys and streams every byte back CORS-safe, with a live progress tray. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
     </section>
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=2"></script>
+  <script src="js/shared.js?v=3"></script>
   <script>VL.ui.chrome('Hub');</script>
 </body>
 </html>

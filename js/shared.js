@@ -19,13 +19,98 @@ window.VL = (function () {
       // static markup only, no user data — safe innerHTML
       var f = document.getElementById("vl-footer");
       if (f) f.innerHTML = "<p>VideoLab — built by Temiloluwa · engines isolated · " +
-        '<a href="index.html">hub</a> · public API endpoints configurable via your browser (localStorage)</p>';
+        '<a href="index.html">hub</a> · powered by the VideoLab API worker</p>';
     },
     badge: function (text, cls) {
       var b = document.createElement("span");
       b.className = "badge" + (cls ? " " + cls : "");
       b.textContent = text;
       return b;
+    }
+  };
+
+  /* ---- live download tray (progress + preview) ---- */
+  VL.ui.tray = {
+    el: null,
+    _t: null, _loaded: 0, _timer: null,
+    ensure: function () {
+      if (this.el) return this.el;
+      var t = document.createElement("aside");
+      t.id = "vl-tray";
+      t.className = "dl-tray";
+      t.hidden = true;
+      t.innerHTML =
+        '<div class="dl-head">' +
+        '<img class="dl-thumb" alt="">' +
+        '<div class="dl-meta"><div class="dl-title"></div><div class="dl-status"></div></div>' +
+        '<button class="dl-close" title="Dismiss">&times;</button>' +
+        "</div>" +
+        '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
+        '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">queued</span><span class="dl-speed"></span></div>';
+      document.body.appendChild(t);
+      t.querySelector(".dl-close").onclick = function () { VL.ui.tray.hide(); };
+      this.el = t;
+      return t;
+    },
+    show: function (o) {
+      o = o || {};
+      var t = this.ensure();
+      t.hidden = false;
+      t.classList.remove("done", "err");
+      var thumb = t.querySelector(".dl-thumb");
+      if (o.thumbnail) { thumb.src = o.thumbnail; thumb.style.display = ""; }
+      else thumb.style.display = "none";
+      t.querySelector(".dl-title").textContent = o.title || "Downloading…";
+      t.querySelector(".dl-status").textContent = o.status || "starting…";
+      t.querySelector(".dl-fill").className = "dl-fill streaming";
+      t.querySelector(".dl-fill").style.width = "0%";
+      t.querySelector(".dl-pct").textContent = "0%";
+      t.querySelector(".dl-bytes").textContent = o.expected ? "0 B / " + VL.fmt.bytes(o.expected) : "starting…";
+      t.querySelector(".dl-speed").textContent = "";
+      this._t = Date.now(); this._loaded = 0;
+      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    },
+    update: function (o) {
+      o = o || {};
+      var t = this.ensure();
+      var loaded = o.loaded || 0, total = o.total || 0;
+      var pct = total > 0 ? Math.min(99.9, Math.floor((loaded / total) * 100)) : null;
+      t.querySelector(".dl-fill").style.width = (pct == null ? 60 : pct) + "%";
+      t.querySelector(".dl-pct").textContent = pct == null ? "···" : pct + "%";
+      t.querySelector(".dl-bytes").textContent = total > 0
+        ? VL.fmt.bytes(loaded) + " / " + VL.fmt.bytes(total)
+        : VL.fmt.bytes(loaded);
+      if (o.status) t.querySelector(".dl-status").textContent = o.status;
+      // speed from the delta since the last update
+      var now = Date.now(), dt = (now - this._t) / 1000;
+      if (dt >= 0.4 && loaded > this._loaded) {
+        var bps = (loaded - this._loaded) / dt;
+        t.querySelector(".dl-speed").textContent = VL.fmt.bytes(Math.round(bps)) + "/s";
+        this._t = now; this._loaded = loaded;
+      }
+    },
+    done: function (msg) {
+      var t = this.ensure();
+      t.classList.add("done");
+      t.querySelector(".dl-fill").className = "dl-fill done";
+      t.querySelector(".dl-fill").style.width = "100%";
+      t.querySelector(".dl-pct").textContent = "100%";
+      t.querySelector(".dl-status").textContent = msg || "saved to your downloads";
+      t.querySelector(".dl-bytes").textContent = "complete";
+      t.querySelector(".dl-speed").textContent = "";
+      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, 5000);
+    },
+    error: function (msg) {
+      var t = this.ensure();
+      t.classList.add("err");
+      t.querySelector(".dl-fill").className = "dl-fill err";
+      t.querySelector(".dl-status").textContent = msg || "download failed";
+      t.querySelector(".dl-speed").textContent = "";
+      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, 8000);
+    },
+    hide: function () {
+      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+      if (this.el) this.el.hidden = true;
     }
   };
 
@@ -50,8 +135,9 @@ window.VL = (function () {
     bytes: function (n) {
       if (!n && n !== 0) return "unknown size";
       var u = ["B", "KB", "MB", "GB"], i = 0;
+      n = Number(n) || 0;
       while (n >= 1024 && i < 3) { n /= 1024; i++; }
-      return (i === 0 ? n : n.toFixed(1)) + " " + u[i];
+      return (i === 0 ? Math.round(n) : n.toFixed(1)) + " " + u[i];
     },
     duration: function (s) {
       s = Math.round(s || 0);
@@ -75,7 +161,7 @@ window.VL = (function () {
     }
   };
 
-  /* ---- resolve API (Cobalt class, configurable endpoint) ---- */
+  /* ---- resolve API (provider router, v1.1.0) ---- */
   var DEFAULT_API = "https://video-lab-api.ecomadebisi8-94e.workers.dev/api/v1/resolve";
   var API_ORIGIN = function () {
     var e = VL.api.endpoint();
@@ -155,22 +241,65 @@ window.VL = (function () {
     }
   };
 
-  /* ---- download helper (fetch to blob so we can force the filename) ---- */
+  /* ---- download helpers ---- */
   VL.download = {
-    save: function (url, filename) {
-      var target = VL.api.proxyUrl(url);
-      return fetch(target).then(function (r) {
+    // streamed fetch with progress: onProgress({loaded, total}) — total from content-length or expected
+    fetchBlob: function (url, onProgress, expected) {
+      var lastYield = 0;
+      function fire(loaded, total) {
+        var now = Date.now();
+        if (now - lastYield < 120 && loaded < (total || Infinity)) return;
+        lastYield = now;
+        if (onProgress) onProgress({ loaded: loaded, total: total });
+      }
+      return fetch(VL.api.proxyUrl(url)).then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.blob();
-      }).then(function (blob) {
+        var total = parseInt(r.headers.get("content-length") || "0", 10) || expected || 0;
+        if (!r.body || !r.body.getReader) {
+          return r.blob().then(function (b) {
+            if (onProgress) onProgress({ loaded: b.size, total: total || b.size });
+            return { blob: b, size: b.size, total: total || b.size };
+          });
+        }
+        var reader = r.body.getReader();
+        var parts = [], loaded = 0;
+        function pump() {
+          return reader.read().then(function (res) {
+            if (res.done) {
+              var b = new Blob(parts);
+              if (onProgress) onProgress({ loaded: loaded, total: total || loaded });
+              return { blob: b, size: loaded, total: total || loaded };
+            }
+            parts.push(res.value);
+            loaded += res.value.length;
+            fire(loaded, total);
+            return pump();
+          });
+        }
+        return pump();
+      });
+    },
+    // save a URL as a file; with opts {title, thumbnail, expected} it drives the live tray
+    save: function (url, filename, opts) {
+      opts = opts || {};
+      var useTray = !!(opts.title || opts.thumbnail || opts.expected);
+      if (useTray) {
+        VL.ui.tray.show({ title: opts.title || filename, thumbnail: opts.thumbnail, status: opts.status || "downloading…", expected: opts.expected });
+      }
+      var started = Date.now();
+      return VL.download.fetchBlob(url, function (p) {
+        if (useTray) VL.ui.tray.update({ loaded: p.loaded, total: p.total, status: "downloading…" });
+      }, opts.expected).then(function (res) {
         var a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
+        a.href = URL.createObjectURL(res.blob);
         a.download = filename;
         document.body.appendChild(a);
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+        if (useTray) VL.ui.tray.done(filename + " saved (" + VL.fmt.bytes(res.size) + ")");
       }).catch(function (e) {
-        e.message = (e.message || "fetch failed") + " (host may block browser downloads — open the link directly)";
+        e.message = (e.message || "fetch failed") + (e.message && e.message.indexOf("HTTP 403") >= 0 ? " (host may block proxy fetches — open the link directly)" : "");
+        if (useTray) VL.ui.tray.error(e.message);
         throw e;
       });
     }
@@ -189,8 +318,8 @@ window.VL = (function () {
         };
         return ff.load({
           classWorkerURL: toBlobURL("https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js", "text/javascript"),
-          coreURL: toBlobURL("https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js", "text/javascript"),
-          wasmURL: toBlobURL("https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm", "application/wasm")
+          coreURL: toBlobURL("https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg-core.js", "text/javascript"),
+          wasmURL: toBlobURL("https://unpkg.com/@ffmpeg/ffmpeg@0.12.6/dist/umd/ffmpeg-core.wasm", "application/wasm")
         }).then(function () { VL.mux._ffmpeg = ff; return ff; });
       });
     },
