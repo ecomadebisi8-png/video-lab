@@ -1,7 +1,7 @@
 /* VideoLab — Generic engine (direct links, other-API platforms, local files) — isolated */
 (function () {
   "use strict";
-  var S = { mode: "video", data: null, localFile: null, localURL: null };
+  var S = { mode: "video", data: null, localFile: null, localURL: null, P: null };
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- tabs ----
@@ -17,7 +17,10 @@
   function mountResult(d) {
     S.data = d;
     $("ot-result").hidden = false;
-    $("ot-thumb").src = d.thumbnail || "";
+    if (!S.P) S.P = VL.player.mount({ videoId: "ot-video", previewId: "ot-preview" });
+    var firstUrl = (d.formats && d.formats.length && d.formats[0].url) || d.url;
+    if (firstUrl) S.P.setSource(firstUrl, d.thumbnail || "");
+    else S.P.clearSource();
     $("ot-title").textContent = d.title || d.filename || "video";
     $("ot-meta").innerHTML = "";
     if (d.duration) $("ot-meta").appendChild(VL.ui.badge(VL.fmt.duration(d.duration), "good"));
@@ -36,6 +39,7 @@
         S.mode = f.mode || "video"; S.data.url = f.url;
         box.querySelectorAll(".fmt").forEach(function (n) { n.classList.remove("selected"); });
         el.classList.add("selected");
+        if (S.P && f.url) S.P.setSource(f.url);
       };
       box.appendChild(el);
     });

@@ -1,12 +1,14 @@
 /* VideoLab — YouTube engine (isolated: own state, own DOM, no cross-engine calls)
-   v1.1.0 architecture:
+   v1.2.0 architecture:
    - metadata + quality picker: browser → VideoLab API worker (provider router, keys server-side)
-   - download: if the provider returns ready URLs → proxy + (video-only? ffmpeg.wasm mux with audio)
-               if the provider needs a build step (needsCreate, e.g. saveapi.org) → worker
-               POST /api/v1/create returns a signed link, streamed through the CORS proxy */
+   - preview: direct provider URLs play in-card; needsCreate formats build a 360p rendition on demand
+     (the built link is cached per quality so the download reuses it and costs no extra credits)
+   - download: needsCreate formats → worker POST /api/v1/create → signed link → CORS proxy
+     with live tray progress; direct formats → proxy + ffmpeg.wasm mux when video+audio split */
 (function () {
   "use strict";
-  var S = { url: null, data: null, formats: [], selected: null, needsCreate: false };
+  var S = { url: null, data: null, formats: [], selected: null, needsCreate: false, built: null, nameTouched: false };
+  var P = null; // mini player controller
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -21,6 +23,27 @@
     b.textContent = label || (busy ? "Inspecting…" : "Inspect");
   }
 
+  function mountPlayer() {
+    if (P) return P;
+    P = VL.player.mount({
+      videoId: "yt-video",
+      previewId: "yt-preview",
+      onBuild: function (done, fail) {
+        if (S.built) { done(S.built.url); return; } // reuse the link we already built
+        VL.state.show($("yt-state"), "loading", "Building a 360p preview rendition (uses a few credits)…");
+        VL.api.create(S.url, "360p").then(function (res) {
+          S.built = res;
+          VL.state.show($("yt-state"), "success", "Preview ready — playing now. Your 360p download will reuse this build (no extra credits).");
+          done(res.url);
+        }).catch(function (e) {
+          VL.state.show($("yt-state"), "error", "Preview build failed: " + (e.message || "unknown"));
+          fail();
+        });
+      }
+    });
+    return P;
+  }
+
   function load() {
     var url = $("yt-url").value.trim();
     if (!VL.validators.youtube(url)) {
@@ -33,6 +56,8 @@
       return;
     }
     S.url = url;
+    S.built = null;
+    S.nameTouched = false;
     $("yt-result").hidden = true;
     setBtn(true);
     VL.state.show($("yt-state"), "loading", "Fetching video metadata from the VideoLab API…");
@@ -72,7 +97,17 @@
     S.needsCreate = S.data.needsCreate && !S.formats.some(function (f) { return !!f.url; });
     S.selected = S.formats[0] || null;
     render();
-    VL.state.show($("yt-state"), "success", S.data.needsCreate
+    mountPlayer();
+    var firstVideo = videos[0];
+    if (firstVideo && firstVideo.url) {
+      P.setSource(firstVideo.url, d.thumbnail);
+      P.label("Preview");
+    } else {
+      P.clearSource();
+      P.setPoster(d.thumbnail || "");
+      P.label("Preview 360p (builds)");
+    }
+    VL.state.show($("yt-state"), "success", S.needsCreate
       ? "Metadata loaded — pick a quality below."
       : "Metadata loaded — pick a format below.");
   }
@@ -80,7 +115,6 @@
   function render() {
     var d = S.data;
     $("yt-result").hidden = false;
-    $("yt-thumb").src = d.thumbnail || "";
     $("yt-title").textContent = d.title;
     $("yt-meta").innerHTML = "";
     if (d.duration) $("yt-meta").appendChild(VL.ui.badge(VL.fmt.duration(d.duration), "good"));
@@ -106,6 +140,14 @@
         box.querySelectorAll(".fmt").forEach(function (n) { n.classList.remove("selected"); });
         el.classList.add("selected");
         syncName();
+        if (P) {
+          if (f.url) P.setSource(f.url);
+          else {
+            P.clearSource();
+            P.setPoster(d.thumbnail || "");
+            P.label(f.kind === "video" ? "Preview " + f.tag.toLowerCase() + " (builds)" : "Preview " + f.tag);
+          }
+        }
       };
       box.appendChild(el);
     });
@@ -135,15 +177,19 @@
       b.disabled = false; b.textContent = "Download";
     }
 
-    // quality-only format (no url yet): ask the worker to build the rendition
+    // quality-only format (no url yet): reuse a matching preview build, else ask the worker to build
     if (!f.url) {
       b.textContent = "Building…";
-      VL.state.show($("yt-state"), "loading", "Building your rendition server-side…");
-      VL.api.create(S.url, f.quality).then(function (res) {
+      var build = (S.built && S.built.quality === f.quality)
+        ? Promise.resolve(S.built)
+        : VL.api.create(S.url, f.quality);
+      build.then(function (res) {
+        S.built = res;
         b.textContent = "Downloading…";
         VL.state.show($("yt-state"), "loading", "Downloading " + (res.quality || f.quality) + " (" + (res.file_size_str || "…") + ")…");
-        return VL.download.save(res.url, res.filename || name, {
-          title: S.data.title || name, thumbnail: S.data.thumbnail,
+        var outName = S.nameTouched ? name : (res.filename || name); // respect a custom filename
+        return VL.download.save(res.url, outName, {
+          title: S.data.title || outName, thumbnail: S.data.thumbnail,
           expected: res.file_size, platform: "youtube", status: "downloading " + (res.quality || f.quality) + "…"
         });
       }).then(function () { done("HD download started — check your browser downloads."); })
@@ -154,7 +200,7 @@
     // provider returned direct URLs (fallback engine): audio is a single file
     if (f.kind === "audio") {
       b.textContent = "Downloading audio…";
-      VL.download.save(f.url, name, { title: name, thumbnail: S.data.thumbnail, expected: f.size })
+      VL.download.save(f.url, name, { title: name, thumbnail: S.data.thumbnail, expected: f.size, platform: "youtube" })
         .then(function () { done("Audio download started — check your browser downloads."); })
         .catch(function (e) { fail(e, "Audio download"); });
       return;
@@ -165,7 +211,7 @@
     for (var i = 0; i < S.formats.length; i++) if (S.formats[i].kind === "audio" && S.formats[i].url) { audio = S.formats[i]; break; }
     if (!audio) {
       b.textContent = "Downloading video…";
-      VL.download.save(f.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail, expected: f.size })
+      VL.download.save(f.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail, expected: f.size, platform: "youtube" })
         .then(function () { done("Download started (video only, no audio stream available)."); })
         .catch(function (e) { fail(e, "Video download"); });
       return;
@@ -175,8 +221,7 @@
     VL.state.show($("yt-state"), "loading", "Downloading video + audio streams through the proxy…");
     var mv = 0, ma = 0, tv = 0, ta = 0;
     function combined() {
-      var loaded = mv + ma, total = tv + ta;
-      VL.ui.tray.update({ loaded: loaded, total: total > 0 ? total : 0, status: "downloading streams…" });
+      VL.ui.tray.update({ loaded: mv + ma, total: (tv + ta) > 0 ? tv + ta : 0, status: "downloading streams…" });
     }
     VL.ui.tray.show({ title: S.data.title || name, thumbnail: S.data.thumbnail, status: "downloading streams…" });
     Promise.all([
@@ -203,4 +248,5 @@
   $("yt-fetch").onclick = load;
   $("yt-download").onclick = download;
   $("yt-url").addEventListener("keydown", function (e) { if (e.key === "Enter") load(); });
+  $("yt-filename").addEventListener("input", function () { S.nameTouched = true; });
 })();

@@ -186,6 +186,44 @@ window.VL = (function () {
     }
   };
 
+  /* ---- mini player (in-card preview before download) ---- */
+  VL.player = {
+    mount: function (opts) {
+      var v = document.getElementById(opts.videoId);
+      var cta = document.getElementById(opts.previewId);
+      var host = v ? v.closest(".mini-player") : null;
+      function label(text) { if (cta) { var l = cta.querySelector(".pc-label"); if (l) l.textContent = text; } }
+      function setSource(url, poster) {
+        if (!v) return;
+        if (poster) v.poster = poster;
+        if (url) { v.src = VL.api.proxyUrl(url); label("Preview"); }
+        else { v.removeAttribute("src"); v.load(); }
+      }
+      if (v) {
+        v.addEventListener("play", function () { if (host) host.classList.add("playing"); });
+        v.addEventListener("pause", function () { if (host) host.classList.remove("playing"); });
+        v.addEventListener("ended", function () { if (host) host.classList.remove("playing"); });
+      }
+      if (cta) {
+        cta.onclick = function () {
+          if (v && v.getAttribute("src")) { var p = v.play(); if (p && p.catch) p.catch(function () {}); return; }
+          if (opts.onBuild) {
+            cta.disabled = true;
+            opts.onBuild(function (url) { setSource(url); cta.disabled = false; var p = v.play(); if (p && p.catch) p.catch(function () {}); },
+              function () { cta.disabled = false; });
+          }
+        };
+      }
+      return {
+        video: v,
+        setSource: setSource,
+        setPoster: function (p) { if (v) v.poster = p; },
+        clearSource: function () { setSource(null); },
+        label: label
+      };
+    }
+  };
+
   /* ---- state helpers ---- */
   VL.state = {
     show: function (el, type, msg) {

@@ -2,7 +2,7 @@
    v1.1.0: metadata + real formats come from the VideoLab API worker (provider router) */
 (function () {
   "use strict";
-  var S = { mode: "video", data: null, selected: null };
+  var S = { mode: "video", data: null, selected: null, P: null };
 
   var $ = function (id) { return document.getElementById(id); };
   function isMeta(u) { return VL.validators.meta(u); }
@@ -34,7 +34,6 @@
 
   function render(d) {
     $("fb-result").hidden = false;
-    $("fb-thumb").src = d.thumbnail || "";
     $("fb-title").textContent = d.title || "Untitled clip";
     $("fb-meta").innerHTML = "";
     if (d.duration) $("fb-meta").appendChild(VL.ui.badge(VL.fmt.duration(d.duration), "good"));
@@ -47,6 +46,9 @@
       fmts = [{ tag: "Video", note: "MP4 · best available", kind: "video", url: d.url }];
     }
     S.selected = fmts[0];
+    if (!S.P) S.P = VL.player.mount({ videoId: "fb-video", previewId: "fb-preview" });
+    if (S.selected.url) S.P.setSource(S.selected.url, d.thumbnail || "");
+    else S.P.clearSource();
     fmts.forEach(function (f) {
       var el = document.createElement("div");
       el.className = "fmt" + (S.selected === f ? " selected" : "");
@@ -57,6 +59,7 @@
         S.selected = f;
         box.querySelectorAll(".fmt").forEach(function (n) { n.classList.remove("selected"); });
         el.classList.add("selected");
+        if (S.P && f.url) S.P.setSource(f.url);
       };
       box.appendChild(el);
     });

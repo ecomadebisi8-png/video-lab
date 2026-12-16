@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Facebook & Instagram Downloader — VideoLab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/shared.css?v=4">
+  <link rel="stylesheet" href="css/shared.css?v=5">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
@@ -24,7 +24,10 @@
 
     <section id="fb-result" class="card result" hidden>
       <div class="result-grid">
-        <img id="fb-thumb" class="thumb" alt="Video thumbnail">
+        <div class="mini-player" id="fb-player">
+          <video id="fb-video" class="mini-video" controls preload="none" playsinline></video>
+          <button id="fb-preview" class="player-cta" type="button"><span class="pc-play">▶</span><span class="pc-label">Preview</span></button>
+        </div>
         <div class="result-info">
           <h2 id="fb-title"></h2>
           <div id="fb-meta" class="meta-row"></div>
@@ -45,8 +48,8 @@
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=4"></script>
-  <script src="js/facebook-engine.js?v=4"></script>
+  <script src="js/shared.js?v=5"></script>
+  <script src="js/facebook-engine.js?v=5"></script>
   <script>VL.ui.chrome('Meta');</script>
 </body>
 </html>
