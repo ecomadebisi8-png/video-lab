@@ -33,6 +33,8 @@ Built by Temiloluwa. Vanilla HTML/CSS/JS — zero build step, zero dependencies.
 
 **Live download tray:** every download shows a preview card (thumbnail + title) with a progress bar, percentage (0 → 100), MB downloaded / total and live speed. After a save, a **Recent downloads** list (last 5, stored in `localStorage`, survives page switches) stays in the tray with the file extension chip, size and relative time. Hover the tray to pause its auto-dismiss.
 
+**Mini player:** every result card has a player next to the metadata. TikTok/Meta and direct links play instantly (streamed through the CORS proxy). YouTube shows the thumbnail with a **Preview 360p (builds)** button that builds a low-quality rendition on demand, and your later 360p download reuses that same build, so previewing costs nothing extra.
+
 No endpoint configuration is needed in the browser anymore — the default is the live worker. (Power users can still point `vl_api_endpoint` at their own cobalt-class instance via `VL.api.setEndpoint()`.)
 
 **If a provider is down:** the worker fails over automatically (401/402/403/429/5xx → next provider). Content that genuinely cannot be fetched (private, deleted, login-walled) returns a clear message instead of a scary error.
