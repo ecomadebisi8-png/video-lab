@@ -125,6 +125,11 @@ window.VL = (function () {
     row.querySelector(".jc-pause").onclick = function () { VL.downloads.pause(job.id); };
     row.querySelector(".jc-resume").onclick = function () { VL.downloads.resume(job.id); };
     row.querySelector(".jc-cancel").onclick = function () { VL.downloads.cancel(job.id); };
+    // the legacy mux-path row is not stream-tracked, so it gets no pause/resume
+    if (job.legacy) {
+      var lp = row.querySelector(".jc-pause"); if (lp) lp.remove();
+      var lr = row.querySelector(".jc-resume"); if (lr) lr.remove();
+    }
     return row;
   }
 
