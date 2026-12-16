@@ -39,7 +39,7 @@ window.VL = (function () {
       if (!item || !item.name) return;
       var list = this.list().filter(function (x) { return !(x.name === item.name && x.size === item.size); });
       list.unshift({ name: item.name, size: item.size || null, platform: item.platform || "other", at: Date.now() });
-      try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { /* storage full/blocked — history is a nice-to-have */ }
+      try { localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { /* storage blocked — nice-to-have */ }
     },
     clear: function () { try { localStorage.removeItem(this.KEY); } catch (e) {} },
     ext: function (name) {
@@ -55,51 +55,156 @@ window.VL = (function () {
     }
   };
 
-  /* ---- live download tray (progress + preview + recent list) ---- */
+  /* ---- download queue + live tray ----------------
+     Multiple parallel jobs. Each job streams through the CORS proxy with
+     pause/resume (Range resume when the source supports it), live % + speed,
+     and lands in the Recent list when saved. */
+  var jobs = [];        // active/paused/error jobs
+  var seq = 1;
+  var trayEl = null, jobsEl = null, recentEl = null, fabEl = null;
+  var autoHideTimer = null, hoverPaused = false;
+
+  function trayEnsure() {
+    if (trayEl) return trayEl;
+    trayEl = document.createElement("aside");
+    trayEl.id = "vl-tray";
+    trayEl.className = "dl-tray";
+    trayEl.hidden = true;
+    trayEl.innerHTML =
+      '<div class="dl-tray-head"><span class="dl-tray-title">Downloads</span>' +
+      '<button class="dl-close" title="Hide">&times;</button></div>' +
+      '<div class="dl-jobs"></div>' +
+      '<div class="dl-recent">' +
+      '<div class="dl-recent-head"><span>Recent</span><button class="dl-clear" type="button">clear</button></div>' +
+      '<div class="dl-recent-list"></div>' +
+      "</div>";
+    document.body.appendChild(trayEl);
+    jobsEl = trayEl.querySelector(".dl-jobs");
+    recentEl = trayEl.querySelector(".dl-recent-list");
+    trayEl.querySelector(".dl-close").onclick = function () { VL.ui.tray.hide(); };
+    trayEl.querySelector(".dl-clear").onclick = function () {
+      VL.history.clear();
+      VL.ui.tray.renderRecent();
+      scheduleAutoHide();
+    };
+    trayEl.addEventListener("mouseenter", function () {
+      hoverPaused = true;
+      if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+    });
+    trayEl.addEventListener("mouseleave", function () { hoverPaused = false; scheduleAutoHide(); });
+
+    fabEl = document.createElement("button");
+    fabEl.className = "dl-fab";
+    fabEl.type = "button";
+    fabEl.hidden = true;
+    fabEl.innerHTML = '<span class="dl-fab-count">0</span>';
+    fabEl.title = "Show downloads";
+    fabEl.onclick = function () { VL.ui.tray.showTray(); };
+    document.body.appendChild(fabEl);
+    return trayEl;
+  }
+
+  function jobRow(job) {
+    var row = document.createElement("div");
+    row.className = "dl-job";
+    row.setAttribute("data-id", job.id);
+    row.innerHTML =
+      (job.thumbnail ? '<img class="dl-thumb" src="' + encodeURI(job.thumbnail) + '" alt="">' : '<div class="dl-thumb dl-thumb-empty">▶</div>') +
+      '<div class="dl-job-main">' +
+      '<div class="dl-job-title"></div>' +
+      '<div class="dl-job-status"></div>' +
+      '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
+      '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">starting…</span><span class="dl-speed"></span></div>' +
+      "</div>" +
+      '<div class="dl-job-controls">' +
+      '<button class="jc jc-pause" type="button" title="Pause">⏸</button>' +
+      '<button class="jc jc-resume" type="button" title="Resume" hidden>▶</button>' +
+      '<button class="jc jc-cancel" type="button" title="Cancel">✕</button>' +
+      "</div>";
+    row.querySelector(".dl-job-title").textContent = job.title || job.filename;
+    row.querySelector(".jc-pause").onclick = function () { VL.downloads.pause(job.id); };
+    row.querySelector(".jc-resume").onclick = function () { VL.downloads.resume(job.id); };
+    row.querySelector(".jc-cancel").onclick = function () { VL.downloads.cancel(job.id); };
+    return row;
+  }
+
+  function rowFor(job) {
+    var row = jobsEl.querySelector('[data-id="' + job.id + '"]');
+    if (!row) { row = jobRow(job); jobsEl.appendChild(row); }
+    return row;
+  }
+
+  function paintJob(job) {
+    if (job.state === "saved") return;
+    var row = rowFor(job);
+    row.classList.toggle("paused", job.state === "paused");
+    row.classList.toggle("failed", job.state === "error");
+    var fill = row.querySelector(".dl-fill");
+    var pct = job.total > 0 ? Math.min(99.9, Math.floor((job.loaded / job.total) * 100)) : null;
+    fill.style.width = (pct == null ? 60 : pct) + "%";
+    fill.className = "dl-fill " + (job.state === "paused" ? "paused" : job.state === "error" ? "err" : "streaming");
+    row.querySelector(".dl-pct").textContent = job.state === "error" ? "!" : pct == null ? "···" : pct + "%";
+    row.querySelector(".dl-bytes").textContent = job.total > 0
+      ? VL.fmt.bytes(job.loaded) + " / " + VL.fmt.bytes(job.total)
+      : VL.fmt.bytes(job.loaded);
+    row.querySelector(".dl-job-status").textContent =
+      job.state === "paused" ? "paused" + (job.resumable ? "" : " · source cannot resume") : job.status;
+    row.querySelector(".jc-pause").hidden = job.state !== "downloading";
+    row.querySelector(".jc-resume").hidden = job.state !== "paused";
+    row.querySelector(".jc-cancel").hidden = job.state === "error";
+    if (job.state === "error") {
+      row.querySelector(".dl-job-status").textContent = job.error || "failed";
+      setTimeout(function () { if (job.state === "error") VL.downloads.cancel(job.id); }, 8000);
+    }
+  }
+
+  function paintSpeed(job) {
+    var row = rowFor(job);
+    var now = Date.now(), dt = (now - job.lastTick) / 1000;
+    if (dt >= 0.5 && job.loaded > job.lastLoaded) {
+      row.querySelector(".dl-speed").textContent = VL.fmt.bytes(Math.round((job.loaded - job.lastLoaded) / dt)) + "/s";
+      job.lastTick = now; job.lastLoaded = job.loaded;
+    }
+  }
+
+  function paintFab() {
+    var active = jobs.filter(function (j) { return j.state === "downloading" || j.state === "paused"; });
+    if (active.length && trayEl.hidden) {
+      fabEl.hidden = false;
+      fabEl.querySelector(".dl-fab-count").textContent = String(active.length);
+    } else if (!active.length && trayEl.hidden) {
+      fabEl.hidden = true;
+    }
+  }
+
+  function scheduleAutoHide() {
+    if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+    if (hoverPaused) return;
+    var pending = jobs.some(function (j) { return j.state === "downloading" || j.state === "paused"; });
+    if (pending || trayEl.hidden) return;
+    autoHideTimer = setTimeout(function () {
+      if (!jobs.some(function (j) { return j.state === "downloading" || j.state === "paused"; })) VL.ui.tray.hideTray();
+    }, 7000);
+  }
+
   VL.ui.tray = {
-    el: null,
-    _t: null, _loaded: 0, _timer: null,
-    ensure: function () {
-      if (this.el) return this.el;
-      var t = document.createElement("aside");
-      t.id = "vl-tray";
-      t.className = "dl-tray";
-      t.hidden = true;
-      t.innerHTML =
-        '<div class="dl-head">' +
-        '<img class="dl-thumb" alt="">' +
-        '<div class="dl-meta"><div class="dl-title"></div><div class="dl-status"></div></div>' +
-        '<button class="dl-close" title="Dismiss">&times;</button>' +
-        "</div>" +
-        '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
-        '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">queued</span><span class="dl-speed"></span></div>' +
-        '<div class="dl-recent">' +
-        '<div class="dl-recent-head"><span>Recent</span><button class="dl-clear" type="button">clear</button></div>' +
-        '<div class="dl-recent-list"></div>' +
-        "</div>";
-      document.body.appendChild(t);
-      t.querySelector(".dl-close").onclick = function () { VL.ui.tray.hide(); };
-      t.querySelector(".dl-clear").onclick = function () {
-        VL.history.clear();
-        VL.ui.tray.renderRecent();
-        if (t.classList.contains("done")) VL.ui.tray.hide();
-      };
-      // hovering the tray pauses auto-hide
-      t.addEventListener("mouseenter", function () { if (VL.ui.tray._timer) { clearTimeout(VL.ui.tray._timer); VL.ui.tray._timer = null; } });
-      t.addEventListener("mouseleave", function () {
-        if (VL.ui.tray.el && !VL.ui.tray.el.hidden && VL.ui.tray.el.classList.contains("done")) {
-          VL.ui.tray._timer = setTimeout(function () { VL.ui.tray.hide(); }, 4000);
-        }
-      });
-      this.el = t;
-      this.renderRecent();
-      return t;
+    ensure: trayEnsure,
+    showTray: function () {
+      var t = trayEnsure();
+      t.hidden = false;
+      t.classList.remove("done");
+      if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+      paintFab();
     },
+    hideTray: function () {
+      if (trayEl) trayEl.hidden = true;
+      paintFab();
+    },
+    hide: function () { this.hideTray(); },
     renderRecent: function () {
-      var t = this.ensure();
+      var t = trayEnsure();
       var list = VL.history.list();
-      var box = t.querySelector(".dl-recent-list");
-      box.innerHTML = "";
+      recentEl.innerHTML = "";
       if (!list.length) { t.classList.remove("has-recent"); return; }
       t.classList.add("has-recent");
       list.slice(0, 5).forEach(function (x) {
@@ -116,111 +221,63 @@ window.VL = (function () {
         meta.className = "ri-meta";
         meta.textContent = (x.size ? VL.fmt.bytes(x.size) + " · " : "") + VL.history.ago(x.at);
         row.appendChild(ext); row.appendChild(nm); row.appendChild(meta);
-        box.appendChild(row);
+        recentEl.appendChild(row);
       });
     },
+    // legacy single-job facade (mux path in the YouTube engine uses it)
     show: function (o) {
       o = o || {};
-      var t = this.ensure();
-      t.hidden = false;
-      t.classList.remove("done", "err");
-      var thumb = t.querySelector(".dl-thumb");
-      if (o.thumbnail) { thumb.src = o.thumbnail; thumb.style.display = ""; }
-      else thumb.style.display = "none";
-      t.querySelector(".dl-title").textContent = o.title || "Downloading…";
-      t.querySelector(".dl-status").textContent = o.status || "starting…";
-      t.querySelector(".dl-fill").className = "dl-fill streaming";
-      t.querySelector(".dl-fill").style.width = "0%";
-      t.querySelector(".dl-pct").textContent = "0%";
-      t.querySelector(".dl-bytes").textContent = o.expected ? "0 B / " + VL.fmt.bytes(o.expected) : "starting…";
-      t.querySelector(".dl-speed").textContent = "";
-      this._t = Date.now(); this._loaded = 0;
-      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+      this.ensure();
+      var job = {
+        id: "legacy-" + (seq++), url: o.url || null, filename: o.title || "download",
+        title: o.title, thumbnail: o.thumbnail, expected: o.expected || 0,
+        state: "downloading", loaded: 0, total: o.expected || 0, parts: [],
+        status: o.status || "downloading…", legacy: true,
+        lastTick: Date.now(), lastLoaded: 0, resumable: false
+      };
+      jobs.push(job);
+      this.showTray();
+      paintJob(job);
+      VL.ui.tray._legacy = job;
     },
     update: function (o) {
       o = o || {};
-      var t = this.ensure();
-      var loaded = o.loaded || 0, total = o.total || 0;
-      var pct = total > 0 ? Math.min(99.9, Math.floor((loaded / total) * 100)) : null;
-      t.querySelector(".dl-fill").style.width = (pct == null ? 60 : pct) + "%";
-      t.querySelector(".dl-pct").textContent = pct == null ? "···" : pct + "%";
-      t.querySelector(".dl-bytes").textContent = total > 0
-        ? VL.fmt.bytes(loaded) + " / " + VL.fmt.bytes(total)
-        : VL.fmt.bytes(loaded);
-      if (o.status) t.querySelector(".dl-status").textContent = o.status;
-      // speed from the delta since the last update
-      var now = Date.now(), dt = (now - this._t) / 1000;
-      if (dt >= 0.4 && loaded > this._loaded) {
-        var bps = (loaded - this._loaded) / dt;
-        t.querySelector(".dl-speed").textContent = VL.fmt.bytes(Math.round(bps)) + "/s";
-        this._t = now; this._loaded = loaded;
-      }
+      var job = VL.ui.tray._legacy;
+      if (!job) return;
+      job.loaded = o.loaded || 0;
+      job.total = o.total || job.total;
+      if (o.status) job.status = o.status;
+      paintJob(job);
+      paintSpeed(job);
     },
     done: function (msg, file) {
-      var t = this.ensure();
-      t.classList.add("done");
-      t.querySelector(".dl-fill").className = "dl-fill done";
-      t.querySelector(".dl-fill").style.width = "100%";
-      t.querySelector(".dl-pct").textContent = "100%";
-      t.querySelector(".dl-status").textContent = msg || "saved to your downloads";
-      t.querySelector(".dl-bytes").textContent = "complete";
-      t.querySelector(".dl-speed").textContent = "";
-      if (file && file.name) {
-        VL.history.add(file);
-        this.renderRecent();
+      var job = VL.ui.tray._legacy;
+      if (job) {
+        var row = rowFor(job);
+        row.querySelector(".dl-fill").className = "dl-fill done";
+        row.querySelector(".dl-fill").style.width = "100%";
+        row.querySelector(".dl-pct").textContent = "100%";
+        row.querySelector(".dl-job-status").textContent = msg || "saved";
+        row.querySelector(".dl-bytes").textContent = "complete";
+        row.querySelector(".dl-job-controls").innerHTML = "";
+        job.state = "saved";
+        jobs = jobs.filter(function (j) { return j !== job; });
+        VL.ui.tray._legacy = null;
       }
-      var self = this;
-      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, file && file.name ? 7000 : 5000);
+      if (file && file.name) VL.history.add(file);
+      this.renderRecent();
+      scheduleAutoHide();
     },
     error: function (msg) {
-      var t = this.ensure();
-      t.classList.add("err");
-      t.querySelector(".dl-fill").className = "dl-fill err";
-      t.querySelector(".dl-status").textContent = msg || "download failed";
-      t.querySelector(".dl-speed").textContent = "";
-      this._timer = setTimeout(function () { VL.ui.tray.hide(); }, 8000);
-    },
-    hide: function () {
-      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
-      if (this.el) this.el.hidden = true;
-    }
-  };
-
-  /* ---- mini player (in-card preview before download) ---- */
-  VL.player = {
-    mount: function (opts) {
-      var v = document.getElementById(opts.videoId);
-      var cta = document.getElementById(opts.previewId);
-      var host = v ? v.closest(".mini-player") : null;
-      function label(text) { if (cta) { var l = cta.querySelector(".pc-label"); if (l) l.textContent = text; } }
-      function setSource(url, poster) {
-        if (!v) return;
-        if (poster) v.poster = poster;
-        if (url) { v.src = VL.api.proxyUrl(url); label("Preview"); }
-        else { v.removeAttribute("src"); v.load(); }
+      var job = VL.ui.tray._legacy;
+      if (job) {
+        job.state = "error";
+        job.error = msg;
+        paintJob(job);
+        jobs = jobs.filter(function (j) { return j !== job; });
+        VL.ui.tray._legacy = null;
       }
-      if (v) {
-        v.addEventListener("play", function () { if (host) host.classList.add("playing"); });
-        v.addEventListener("pause", function () { if (host) host.classList.remove("playing"); });
-        v.addEventListener("ended", function () { if (host) host.classList.remove("playing"); });
-      }
-      if (cta) {
-        cta.onclick = function () {
-          if (v && v.getAttribute("src")) { var p = v.play(); if (p && p.catch) p.catch(function () {}); return; }
-          if (opts.onBuild) {
-            cta.disabled = true;
-            opts.onBuild(function (url) { setSource(url); cta.disabled = false; var p = v.play(); if (p && p.catch) p.catch(function () {}); },
-              function () { cta.disabled = false; });
-          }
-        };
-      }
-      return {
-        video: v,
-        setSource: setSource,
-        setPoster: function (p) { if (v) v.poster = p; },
-        clearSource: function () { setSource(null); },
-        label: label
-      };
+      scheduleAutoHide();
     }
   };
 
@@ -336,7 +393,7 @@ window.VL = (function () {
         };
       });
     },
-    // v1.1.0: ask the worker to BUILD a rendition (YouTube) and return a signed tunnel link
+    // ask the worker to BUILD a rendition (YouTube) and return a signed tunnel link
     create: function (url, quality) {
       return fetch(API_ORIGIN() + "/api/v1/create", {
         method: "POST",
@@ -351,9 +408,172 @@ window.VL = (function () {
     }
   };
 
-  /* ---- download helpers ---- */
+  /* ---- download manager (queue, pause/resume, progress) ---- */
+  function streamJob(job) {
+    job.state = "downloading";
+    var headers = {};
+    // Range resume: only when the source proved it accepts ranges (saveapi tunnels do not)
+    if (job.loaded > 0 && job.resumable) {
+      headers["Range"] = "bytes=" + job.loaded + "-";
+      job.status = "resuming…";
+    } else {
+      job.status = "downloading…";
+    }
+
+    fetch(VL.api.proxyUrl(job.url), { headers }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      // probe range support from a fresh (non-206) response only
+      if (r.status !== 206) job.resumable = /bytes/i.test(r.headers.get("Accept-Ranges") || "");
+      var cl = parseInt(r.headers.get("content-length") || "0", 10) || 0;
+      var isRange = r.status === 206;
+      // on a 206 the content-length is the REMAINING bytes
+      job.total = job.expected || (isRange ? job.loaded + cl : cl) || 0;
+      paintJob(job);
+      if (!r.body || !r.body.getReader) {
+        return r.blob().then(function (b) { finishJob(job, b); });
+      }
+      var reader = r.body.getReader();
+      job.reader = reader;
+      return pump(job, reader);
+    }).then(function (blob) {
+      if (blob) finishJob(job, blob);
+    }).catch(function (e) {
+      if (job.state === "paused" || job.state === "cancelled") return; // expected on cancel
+      job.state = "error";
+      job.error = (e && e.message) || "download failed";
+      if (String(job.error).indexOf("403") >= 0) job.error += " (host may block proxy fetches — open the link directly)";
+      paintJob(job);
+      if (job.reject) job.reject(new Error(job.error));
+    });
+  }
+
+  function pump(job, reader) {
+    return reader.read().then(function (res) {
+      if (job.state === "paused" || job.state === "cancelled") return null;
+      if (res.done) return assemble(job);
+      job.parts.push(res.value);
+      job.loaded += res.value.length;
+      paintJob(job);
+      paintSpeed(job);
+      return pump(job, reader);
+    });
+  }
+
+  function assemble(job) {
+    var b = new Blob(job.parts);
+    return b;
+  }
+
+  function finishJob(job, blob) {
+    if (job.state === "paused" || job.state === "cancelled") return;
+    job.state = "saving";
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = job.filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    VL.history.add({ name: job.filename, size: blob.size, platform: job.platform });
+    var row = rowFor(job);
+    row.querySelector(".dl-fill").className = "dl-fill done";
+    row.querySelector(".dl-fill").style.width = "100%";
+    row.querySelector(".dl-pct").textContent = "100%";
+    row.querySelector(".dl-job-status").textContent = "saved · " + VL.fmt.bytes(blob.size);
+    row.querySelector(".dl-bytes").textContent = "complete";
+    row.querySelector(".dl-job-controls").innerHTML = "";
+    row.classList.add("saved");
+    setTimeout(function () { if (job.state === "saving") row.remove(); }, 6000);
+    job.state = "saved";
+    jobs = jobs.filter(function (j) { return j !== job; });
+    if (job.resolve) job.resolve({ size: blob.size });
+    VL.ui.tray.renderRecent();
+    scheduleAutoHide();
+    paintFab();
+  }
+
+  VL.downloads = {
+    enqueue: function (opts) {
+      trayEnsure();
+      var job = {
+        id: "job-" + (seq++),
+        url: opts.url,
+        filename: opts.filename || opts.title || "video.mp4",
+        title: opts.title || opts.filename || "video",
+        thumbnail: opts.thumbnail || null,
+        expected: opts.expected || 0,
+        platform: opts.platform || "other",
+        status: opts.status || "downloading…",
+        state: "queued",
+        loaded: 0, total: opts.expected || 0,
+        parts: [], reader: null,
+        resumable: false,
+        lastTick: Date.now(), lastLoaded: 0
+      };
+      jobs.push(job);
+      VL.ui.tray.showTray();
+      paintJob(job);
+      paintFab();
+      return new Promise(function (resolve, reject) {
+        job.resolve = resolve;
+        job.reject = reject;
+        streamJob(job);
+      });
+    },
+    pause: function (id) {
+      var job = jobs.find(function (j) { return j.id === id; });
+      if (!job || job.state !== "downloading") return;
+      job.state = "paused";
+      if (job.reader) { try { job.reader.cancel(); } catch (e) {} }
+      paintJob(job);
+      paintFab();
+    },
+    resume: function (id) {
+      var job = jobs.find(function (j) { return j.id === id; });
+      if (!job || job.state !== "paused") return;
+      if (job.loaded > 0 && job.resumable) {
+        streamJob(job); // continues from job.loaded via Range
+      } else {
+        job.parts = []; job.loaded = 0; // non-resumable source restarts from zero
+        streamJob(job);
+      }
+      paintJob(job);
+    },
+    cancel: function (id) {
+      var job = jobs.find(function (j) { return j.id === id; });
+      if (!job) return;
+      job.state = "cancelled";
+      if (job.reader) { try { job.reader.cancel(); } catch (e) {} }
+      var row = jobsEl ? jobsEl.querySelector('[data-id="' + id + '"]') : null;
+      if (row) row.remove();
+      jobs = jobs.filter(function (j) { return j !== job; });
+      if (job.reject) job.reject(new Error("cancelled"));
+      scheduleAutoHide();
+      paintFab();
+    },
+    active: function () {
+      return jobs.filter(function (j) { return j.state === "downloading" || j.state === "paused"; });
+    }
+  };
+
+  // compatibility facade for the old call style (engines call VL.download.save)
   VL.download = {
-    // streamed fetch with progress: onProgress({loaded, total}) — total from content-length or expected
+    save: function (url, filename, opts) {
+      opts = opts || {};
+      var useTray = !!(opts.title || opts.thumbnail || opts.expected);
+      if (!useTray) {
+        // instant/local path: still queue it so it shows up and lands in Recent
+        return VL.downloads.enqueue({
+          url: url, filename: filename, title: filename,
+          platform: opts.platform || "other", status: opts.status || "saving…"
+        });
+      }
+      return VL.downloads.enqueue({
+        url: url, filename: filename, title: opts.title || filename,
+        thumbnail: opts.thumbnail, expected: opts.expected,
+        platform: opts.platform || "other", status: opts.status
+      });
+    },
+    // streamed fetch for the mux path (progress callback, no queue entry)
     fetchBlob: function (url, onProgress, expected) {
       var lastYield = 0;
       function fire(loaded, total) {
@@ -373,7 +593,7 @@ window.VL = (function () {
         }
         var reader = r.body.getReader();
         var parts = [], loaded = 0;
-        function pump() {
+        function pump2() {
           return reader.read().then(function (res) {
             if (res.done) {
               var b = new Blob(parts);
@@ -383,37 +603,49 @@ window.VL = (function () {
             parts.push(res.value);
             loaded += res.value.length;
             fire(loaded, total);
-            return pump();
+            return pump2();
           });
         }
-        return pump();
+        return pump2();
       });
-    },
-    // save a URL as a file; with opts {title, thumbnail, expected} it drives the live tray
-    save: function (url, filename, opts) {
-      opts = opts || {};
-      var useTray = !!(opts.title || opts.thumbnail || opts.expected);
-      if (useTray) {
-        VL.ui.tray.show({ title: opts.title || filename, thumbnail: opts.thumbnail, status: opts.status || "downloading…", expected: opts.expected });
+    }
+  };
+
+  /* ---- mini player (in-card preview before download) ---- */
+  VL.player = {
+    mount: function (opts) {
+      var v = document.getElementById(opts.videoId);
+      var cta = document.getElementById(opts.previewId);
+      var host = v ? v.closest(".mini-player") : null;
+      function label(text) { if (cta) { var l = cta.querySelector(".pc-label"); if (l) l.textContent = text; } }
+      function setSource(url, poster) {
+        if (!v) return;
+        if (poster) v.poster = poster;
+        if (url) { v.src = VL.api.proxyUrl(url); label("Preview"); }
+        else { v.removeAttribute("src"); v.load(); }
       }
-      var started = Date.now();
-      return VL.download.fetchBlob(url, function (p) {
-        if (useTray) VL.ui.tray.update({ loaded: p.loaded, total: p.total, status: "downloading…" });
-      }, opts.expected).then(function (res) {
-        var a = document.createElement("a");
-        a.href = URL.createObjectURL(res.blob);
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-        if (useTray) VL.ui.tray.done(filename + " saved (" + VL.fmt.bytes(res.size) + ")", {
-          name: filename, size: res.size, platform: opts.platform || "other"
-        });
-      }).catch(function (e) {
-        e.message = (e.message || "fetch failed") + (e.message && e.message.indexOf("HTTP 403") >= 0 ? " (host may block proxy fetches — open the link directly)" : "");
-        if (useTray) VL.ui.tray.error(e.message);
-        throw e;
-      });
+      if (v) {
+        v.addEventListener("play", function () { if (host) host.classList.add("playing"); });
+        v.addEventListener("pause", function () { if (host) host.classList.remove("playing"); });
+        v.addEventListener("ended", function () { if (host) host.classList.remove("playing"); });
+      }
+      if (cta) {
+        cta.onclick = function () {
+          if (v && v.getAttribute("src")) { var p = v.play(); if (p && p.catch) p.catch(function () {}); return; }
+          if (opts.onBuild) {
+            cta.disabled = true;
+            opts.onBuild(function (url) { setSource(url); cta.disabled = false; var p = v.play(); if (p && p.catch) p.catch(function () {}); },
+              function () { cta.disabled = false; });
+          }
+        };
+      }
+      return {
+        video: v,
+        setSource: setSource,
+        setPoster: function (p) { if (v) v.poster = p; },
+        clearSource: function () { setSource(null); },
+        label: label
+      };
     }
   };
 
