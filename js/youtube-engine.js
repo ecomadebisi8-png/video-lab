@@ -155,6 +155,7 @@
   }
 
   function syncName() {
+    if (S.nameTouched) return; // the user typed their own name, we never overwrite it
     var base = (S.data && S.data.title ? S.data.title : "video").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80);
     var isAudio = S.selected && S.selected.kind === "audio";
     var ext = isAudio ? (S.selected.quality === "mp3" ? ".mp3" : ".m4a") : ".mp4";
@@ -220,17 +221,17 @@
     b.textContent = "Loading muxer…";
     VL.state.show($("yt-state"), "loading", "Downloading video + audio streams through the proxy…");
     var mv = 0, ma = 0, tv = 0, ta = 0;
+    var muxId = VL.ui.tray.show({ title: S.data.title || name, thumbnail: S.data.thumbnail, status: "downloading streams…" });
     function combined() {
-      VL.ui.tray.update({ loaded: mv + ma, total: (tv + ta) > 0 ? tv + ta : 0, status: "downloading streams…" });
+      VL.ui.tray.update({ loaded: mv + ma, total: (tv + ta) > 0 ? tv + ta : 0, status: "downloading streams…" }, muxId);
     }
-    VL.ui.tray.show({ title: S.data.title || name, thumbnail: S.data.thumbnail, status: "downloading streams…" });
     Promise.all([
       VL.download.fetchBlob(f.url, function (p) { mv = p.loaded; tv = p.total; combined(); }, f.size),
       VL.download.fetchBlob(audio.url, function (p) { ma = p.loaded; ta = p.total; combined(); }, audio.size)
     ]).then(function (blobs) {
       b.textContent = "Merging…";
       VL.state.show($("yt-state"), "loading", "Merging video + audio (ffmpeg.wasm)…");
-      VL.ui.tray.update({ loaded: tv + ta, total: tv + ta, status: "merging video + audio…" });
+      VL.ui.tray.update({ loaded: tv + ta, total: tv + ta, status: "merging video + audio…" }, muxId);
       return VL.mux.mergeToMp4(blobs[0].blob, blobs[1].blob, audio.quality === "mp3" || audio.ext === "mp3" ? "mp3" : "m4a");
     }).then(function (out) {
       var a = document.createElement("a");
@@ -239,10 +240,10 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-      VL.ui.tray.done(name + " saved", { name: name, size: out.size, platform: "youtube" });
+      VL.ui.tray.done(name + " saved", { name: name, size: out.size, platform: "youtube" }, muxId);
       done("HD video download started — check your browser downloads.");
     })
-      .catch(function (e) { fail(e, "Video merge/download"); });
+      .catch(function (e) { VL.ui.tray.error(e && e.message ? e.message : "merge failed", muxId); fail(e, "Video merge/download"); });
   }
 
   $("yt-fetch").onclick = load;

@@ -229,7 +229,8 @@ window.VL = (function () {
         recentEl.appendChild(row);
       });
     },
-    // legacy single-job facade (mux path in the YouTube engine uses it)
+    // legacy single-job facade for the mux path (not stream-tracked: cancel only).
+    // Each call takes its own id so two simultaneous merges never cross-wire.
     show: function (o) {
       o = o || {};
       this.ensure();
@@ -244,10 +245,11 @@ window.VL = (function () {
       this.showTray();
       paintJob(job);
       VL.ui.tray._legacy = job;
+      return job.id;
     },
-    update: function (o) {
+    update: function (o, id) {
       o = o || {};
-      var job = VL.ui.tray._legacy;
+      var job = id ? jobs.find(function (j) { return j.id === id; }) : VL.ui.tray._legacy;
       if (!job) return;
       job.loaded = o.loaded || 0;
       job.total = o.total || job.total;
@@ -255,8 +257,8 @@ window.VL = (function () {
       paintJob(job);
       paintSpeed(job);
     },
-    done: function (msg, file) {
-      var job = VL.ui.tray._legacy;
+    done: function (msg, file, id) {
+      var job = id ? jobs.find(function (j) { return j.id === id; }) : VL.ui.tray._legacy;
       if (job) {
         var row = rowFor(job);
         row.querySelector(".dl-fill").className = "dl-fill done";
@@ -273,8 +275,8 @@ window.VL = (function () {
       this.renderRecent();
       scheduleAutoHide();
     },
-    error: function (msg) {
-      var job = VL.ui.tray._legacy;
+    error: function (msg, id) {
+      var job = id ? jobs.find(function (j) { return j.id === id; }) : VL.ui.tray._legacy;
       if (job) {
         job.state = "error";
         job.error = msg;
