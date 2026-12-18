@@ -147,23 +147,25 @@
     // many links: queue them all through the manager, then report
     VL.state.show($("ot-state"), "loading", "Queueing " + urls.length + " links — watch the tray…");
     var chain = Promise.resolve();
-    var queued = 0;
+    var queued = 0, skipped = 0;
     urls.forEach(function (u) {
       chain = chain.then(function () {
         return VL.api.resolve(u).then(function (d) {
           var target = (d.formats && d.formats.length && d.formats[0].url) || d.url;
-          if (!target) return;
+          if (!target) { skipped++; return; } // e.g. YouTube links: they build renditions in the YouTube engine
           queued++;
           return VL.downloads.enqueue({
             url: target, filename: (d.filename || d.title || "video").replace(/[\\/:*?"<>|]+/g, "_"),
             title: d.title || target, thumbnail: d.thumbnail, expected: d.size,
             platform: "other", status: "downloading…"
           });
-        }).catch(function (e) { console.warn("multi-link failed", u, e); });
+        }).catch(function (e) { skipped++; console.warn("multi-link failed", u, e); });
       });
     });
     chain.then(function () {
-      VL.state.show($("ot-state"), "success", queued + " of " + urls.length + " links queued — check the tray.");
+      var msg = queued + " of " + urls.length + " links queued — check the tray.";
+      if (skipped) msg += " " + skipped + " skipped (YouTube links belong in the YouTube engine, some providers refuse a link).";
+      VL.state.show($("ot-state"), "success", msg);
     }).finally(function () { b.disabled = false; b.textContent = "Inspect"; });
   }
 
