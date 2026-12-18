@@ -49,7 +49,16 @@ Engines must stay isolated: no shared state, no cross-engine calls. Shared code 
 
 ## Backend
 
-The worker that powers every API engine: [video-lab-api](https://github.com/ecomadebisi8-png/video-lab-api) — Hono + TypeScript on Cloudflare Workers, free-tier, MIT. Live tests: `node tests/test-v1.mjs` (33 live checks, real resolves included).
+The worker that powers every API engine: [video-lab-api](https://github.com/ecomadebisi8-png/video-lab-api) — Hono + TypeScript on Cloudflare Workers, free-tier, MIT. Live tests: `node tests/test-v1.mjs` (59 live checks: real resolves, cache semantics, search, playlist state, build cache, private-target refusals).
+
+## Search, multi-select and multi-link (v1.3.0)
+
+- **YouTube search** on the YouTube engine: type a term, pick a filter (videos / music / shorts / live), tick the ones you want, hit **Download selected**. Each one queues as its own job with the tray's pause/resume and progress
+- **Multi-link paste** in Others → API tab: paste several links (one per line) and they all queue through the tray
+- **Playlist links are honest**: no provider lists playlist items from a URL today (verified against saveapi.org: `INVALID_URL`), so the YouTube engine says so plainly and points you at search instead of hanging
+- **Settings** on the hub: default quality, audio format, provider order (Auto / saveapi / InterAPI / SaverAPI) and the API endpoint for power users
+- **ETA** appears in the tray from the measured speed ("~40s left"), and finished files offer the **mobile share sheet**
+- **PWA**: the site installs to a phone home screen and the hub opens offline (manifest + service worker shell)
 
 ## Run locally
 
