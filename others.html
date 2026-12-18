@@ -6,7 +6,10 @@
   <title>Everything Else Downloader — VideoLab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
-  <link rel="stylesheet" href="css/shared.css?v=8">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#090c12">
+  <meta name="description" content="VideoLab: download videos from YouTube, Meta, TikTok, X and direct links with a live progress queue, preview player and multi-select search.">
+  <link rel="stylesheet" href="css/shared.css?v=9">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
@@ -32,10 +35,11 @@
     <!-- TAB: API -->
     <section id="tab-api" class="card tab-pane">
       <div class="urlbar">
-        <input id="ot-api-url" type="url" placeholder="Paste a TikTok, X/Twitter or other supported link">
+        <input id="ot-api-url" type="url" placeholder="Paste a TikTok, X/Twitter or other supported link — or several, one per line">
         <button id="ot-api-fetch" class="btn primary">Inspect</button>
+        <button id="ot-paste" class="btn" type="button" title="Paste from clipboard">📋 Paste</button>
       </div>
-      <p class="hint">Resolved by the VideoLab API provider router — metadata comes back from the service.</p>
+      <p class="hint">Resolved by the VideoLab API provider router. Several links at once? They all queue through the download tray.</p>
     </section>
 
     <!-- TAB: LOCAL -->
@@ -75,8 +79,8 @@
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=8"></script>
-  <script src="js/others-engine.js?v=8"></script>
+  <script src="js/shared.js?v=9"></script>
+  <script src="js/others-engine.js?v=9"></script>
   <script>VL.ui.chrome('Others');</script>
 </body>
 </html>

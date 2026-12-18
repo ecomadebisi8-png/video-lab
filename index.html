@@ -6,6 +6,9 @@
   <title>VideoLab — Pick Your Platform</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#090c12">
+  <meta name="description" content="VideoLab: download videos from YouTube, Meta, TikTok, X and direct links with a live progress queue, preview player and multi-select search.">
   <link rel="stylesheet" href="css/shared.css?v=8">
 </head>
 <body>
@@ -76,10 +79,48 @@
       <h3>How the engines work</h3>
       <p>YouTube, Meta and TikTok/X pages talk to the <b>VideoLab API worker</b> — a Cloudflare Worker that resolves links through your own provider keys and streams every byte back CORS-safe, with a live progress tray and a recent downloads list. The <b>Everything Else</b> engine also accepts <b>local files</b> and <b>direct video links</b>, which work fully offline in your browser.</p>
     </section>
+
+    <section class="card" id="vl-settings">
+      <h3 class="section-label" style="margin-top:0">Settings</h3>
+      <div class="settings-grid">
+        <label class="field">
+          <span>Default quality</span>
+          <select id="set-quality" class="select">
+            <option value="144p">144p (data saver)</option>
+            <option value="360p">360p</option>
+            <option value="480p">480p</option>
+            <option value="720p" selected>720p</option>
+            <option value="1080p">1080p</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Audio format</span>
+          <select id="set-audio" class="select">
+            <option value="mp3" selected>mp3</option>
+            <option value="m4a">m4a</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Provider</span>
+          <select id="set-provider" class="select">
+            <option value="auto" selected>Auto (failover)</option>
+            <option value="saveapi">saveapi.org first</option>
+            <option value="interapi">InterAPI first</option>
+            <option value="saverapi">SaverAPI first</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>API endpoint</span>
+          <input id="set-endpoint" type="url" placeholder="https://video-lab-api.ecomadebisi8-94e.workers.dev/api/v1/resolve">
+        </label>
+      </div>
+      <p class="settings-note">Saved in this browser only. Provider choice forces the first provider, then the usual failover runs. The endpoint switch is for power users pointing at their own cobalt-class server.</p>
+    </section>
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=8"></script>
+  <script src="js/shared.js?v=9"></script>
+  <script src="js/settings.js?v=9"></script>
   <script>VL.ui.chrome('Hub');</script>
 </body>
 </html>

@@ -1,0 +1,15 @@
+{
+  "name": "VideoLab — Video Downloader",
+  "short_name": "VideoLab",
+  "description": "Download videos from YouTube, Meta, TikTok, X and direct links, with a live progress queue, preview player and multi-select search.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090c12",
+  "theme_color": "#090c12",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "favicon.png", "sizes": "64x64", "type": "image/png" }
+  ]
+}

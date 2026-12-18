@@ -44,10 +44,35 @@
     return P;
   }
 
+  // a real playlist link has no video id: /playlist?list=..., or list= without v=
+  function isPlaylist(u) {
+    if (/youtube\.com\/playlist/.test(u) || /music\.youtube\.com\/playlist/.test(u)) return true;
+    if (/[?&]v=/.test(u) || /youtu\.be\//.test(u) || /shorts\//.test(u)) return false;
+    return /[?&]list=/.test(u);
+  }
+
   function load() {
     var url = $("yt-url").value.trim();
     if (!VL.validators.youtube(url)) {
       VL.state.show($("yt-state"), "error", "That is not a YouTube link. Use youtube.com/watch, youtu.be or /shorts.");
+      return;
+    }
+    if (isPlaylist(url)) {
+      // playlist links: honest about what providers can and cannot do today
+      $("yt-result").hidden = true;
+      VL.state.show($("yt-state"), "loading", "Reading playlist link…");
+      VL.api.playlist(url).then(function (d) {
+        if (d.status === "success" && d.items && d.items.length) {
+          VL.state.show($("yt-state"), "success", "Playlist has " + d.items.length + " items — use the search box below with the playlist title to grab them.");
+          var q = document.getElementById("yt-q");
+          q.value = url.match(/[?&]list=([^&]+)/) ? "playlist " + url.match(/[?&]list=([^&]+)/)[1] : "";
+        } else {
+          VL.state.show($("yt-state"), "error", "Playlist links are not listable by any provider yet (verified today). Save yourself the wait: search the artist or channel below and pick the videos you want.");
+        }
+        document.getElementById("yt-search-card").scrollIntoView({ behavior: "smooth", block: "center" });
+      }).catch(function (e) {
+        VL.state.show($("yt-state"), "error", "Could not read that playlist: " + (e.message || "unknown"));
+      });
       return;
     }
     var id = extractId(url);
@@ -246,8 +271,122 @@
       .catch(function (e) { VL.ui.tray.error(e && e.message ? e.message : "merge failed", muxId); fail(e, "Video merge/download"); });
   }
 
+  /* ---- search + multi-select (v1.3.0) ---- */
+  var picks = []; // {id, title, url, duration, thumbnail, author}
+
+  function renderPicks(items) {
+    var box = $("yt-results");
+    box.innerHTML = "";
+    picks = [];
+    if (!items.length) {
+      box.hidden = true;
+      $("yt-pick-bar").hidden = true;
+      return;
+    }
+    items.forEach(function (it) {
+      if (!it.url) return;
+      picks.push(it);
+      var el = document.createElement("label");
+      el.className = "pick";
+      var safeThumb = it.thumbnail && /^https?:\/\//i.test(it.thumbnail) ? encodeURI(it.thumbnail) : "";
+      el.innerHTML =
+        '<input type="checkbox" checked>' +
+        (safeThumb ? '<img src="' + safeThumb + '" alt="">' : '<span class="pick-noimg">▶</span>') +
+        '<span class="pick-main"><span class="pick-title"></span>' +
+        '<span class="pick-meta"></span></span>';
+      el.querySelector(".pick-title").textContent = it.title || "video";
+      var meta = [it.author || "", it.duration ? VL.fmt.duration(it.duration) : ""].filter(Boolean).join(" · ");
+      el.querySelector(".pick-meta").textContent = meta;
+      var cb = el.querySelector("input");
+      cb.onchange = function () { updatePickCount(); };
+      box.appendChild(el);
+    });
+    box.hidden = false;
+    $("yt-pick-bar").hidden = false;
+    updatePickCount();
+  }
+
+  function updatePickCount() {
+    var n = Array.from(document.querySelectorAll("#yt-results .pick input:checked")).length;
+    $("yt-pick-count").textContent = n + " selected";
+    return n;
+  }
+
+  function selectedPicks() {
+    var nodes = document.querySelectorAll("#yt-results .pick");
+    var out = [];
+    nodes.forEach(function (el, i) {
+      if (el.querySelector("input").checked && picks[i]) out.push(picks[i]);
+    });
+    return out;
+  }
+
+  function runSearch() {
+    var q = $("yt-q").value.trim();
+    if (!q) {
+      VL.state.show($("yt-search-state"), "error", "Type something to search first.");
+      return;
+    }
+    var b = $("yt-search");
+    b.disabled = true; b.textContent = "Searching…";
+    VL.state.show($("yt-search-state"), "loading", "Searching YouTube…");
+    VL.api.search(q, $("yt-filter").value, 25).then(function (d) {
+      renderPicks(d.results || []);
+      VL.state.show($("yt-search-state"), "success", (d.count || 0) + " results — tick the ones you want.");
+    }).catch(function (e) {
+      VL.state.show($("yt-search-state"), "error", e.message || "Search failed.");
+    }).then(function () { b.disabled = false; b.textContent = "Search"; });
+  }
+
+  // download every ticked result as its own queue job (each one resolves + builds itself)
+  function downloadSelected() {
+    var items = selectedPicks();
+    if (!items.length) {
+      VL.state.show($("yt-search-state"), "error", "Tick at least one video.");
+      return;
+    }
+    var b = $("yt-download-selected");
+    b.disabled = true; b.textContent = "Queueing " + items.length + "…";
+    VL.state.show($("yt-search-state"), "loading", "Queueing " + items.length + " videos — watch the tray.");
+    var chain = Promise.resolve();
+    items.forEach(function (it) {
+      chain = chain.then(function () {
+        return VL.api.resolve(it.url).then(function (d) {
+          var quality = d.formats && d.formats.length ? d.formats[0].quality : VL.settings.get().defaultQuality;
+          return VL.api.create(it.url, quality).then(function (res) {
+            return VL.downloads.enqueue({
+              url: res.url, filename: res.filename || (it.title || "video") + ".mp4",
+              title: it.title, thumbnail: it.thumbnail, expected: res.file_size,
+              platform: "youtube", status: "downloading " + (res.quality || quality) + "…"
+            });
+          });
+        }).catch(function (e) {
+          console.warn("pick failed", it.title, e);
+        });
+      });
+    });
+    chain.then(function () {
+      VL.state.show($("yt-search-state"), "success", items.length + " videos queued — check the tray.");
+      b.disabled = false; b.textContent = "Download selected";
+    });
+  }
+
   $("yt-fetch").onclick = load;
   $("yt-download").onclick = download;
   $("yt-url").addEventListener("keydown", function (e) { if (e.key === "Enter") load(); });
   $("yt-filename").addEventListener("input", function () { S.nameTouched = true; });
+  $("yt-search").onclick = runSearch;
+  $("yt-q").addEventListener("keydown", function (e) { if (e.key === "Enter") runSearch(); });
+  $("yt-download-selected").onclick = downloadSelected;
+  $("yt-paste").onclick = function () {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      VL.state.show($("yt-state"), "error", "Clipboard needs a secure page or a newer browser.");
+      return;
+    }
+    navigator.clipboard.readText().then(function (t) {
+      if (t) { $("yt-url").value = t.trim(); VL.state.show($("yt-state"), "success", "Pasted from clipboard — hit Inspect."); }
+    }).catch(function () {
+      VL.state.show($("yt-state"), "error", "Clipboard permission denied — paste manually.");
+    });
+  };
 })();

@@ -6,7 +6,10 @@
   <title>YouTube Downloader — VideoLab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
-  <link rel="stylesheet" href="css/shared.css?v=8">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#090c12">
+  <meta name="description" content="VideoLab: download videos from YouTube, Meta, TikTok, X and direct links with a live progress queue, preview player and multi-select search.">
+  <link rel="stylesheet" href="css/shared.css?v=9">
 </head>
 <body>
   <header class="topbar" id="vl-topbar"></header>
@@ -18,9 +21,30 @@
       <div class="urlbar">
         <input id="yt-url" type="url" placeholder="Paste a YouTube link (watch, youtu.be, or Shorts)">
         <button id="yt-fetch" class="btn primary">Inspect</button>
+        <button id="yt-paste" class="btn" type="button" title="Paste from clipboard">📋 Paste</button>
       </div>
-      <p class="hint">Public videos work. Private or age-restricted content is rejected by the provider.</p>
+      <p class="hint">Public videos work. Private or age-restricted content is rejected by the provider. Playlist links are read honestly: search below to grab several videos at once.</p>
       <div id="yt-state" class="state" hidden></div>
+    </section>
+
+    <section class="card" id="yt-search-card">
+      <h3 class="section-label" style="margin-top:0">Or search YouTube and pick several</h3>
+      <div class="urlbar">
+        <input id="yt-q" type="text" placeholder="Search term (artist, channel, topic)">
+        <select id="yt-filter" class="select">
+          <option value="video">Videos</option>
+          <option value="music">Music</option>
+          <option value="shorts">Shorts</option>
+          <option value="live">Live</option>
+        </select>
+        <button id="yt-search" class="btn primary">Search</button>
+      </div>
+      <div id="yt-search-state" class="state" hidden></div>
+      <div id="yt-results" class="pick-grid" hidden></div>
+      <div class="editor" id="yt-pick-bar" hidden>
+        <span class="hint" style="margin:0" id="yt-pick-count">0 selected</span>
+        <button id="yt-download-selected" class="btn success">Download selected</button>
+      </div>
     </section>
 
     <section id="yt-result" class="card result" hidden>
@@ -49,8 +73,8 @@
   </main>
 
   <footer class="footer" id="vl-footer"></footer>
-  <script src="js/shared.js?v=8"></script>
-  <script src="js/youtube-engine.js?v=8"></script>
+  <script src="js/shared.js?v=9"></script>
+  <script src="js/youtube-engine.js?v=9"></script>
   <script>VL.ui.chrome('YouTube');</script>
 </body>
 </html>

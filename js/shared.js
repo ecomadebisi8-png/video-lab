@@ -4,6 +4,13 @@ window.VL = (function () {
 
   var VL = window.VL || {};
 
+  /* ---- PWA: register the offline shell (GitHub Pages is https, so it installs) ---- */
+  if ("serviceWorker" in navigator && location.protocol.indexOf("https") === 0) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* offline shell is a bonus */ });
+    });
+  }
+
   /* ---- header/footer chrome (DRY across pages) ---- */
   VL.ui = {
     chrome: function (active) {
@@ -114,7 +121,7 @@ window.VL = (function () {
       '<div class="dl-job-title"></div>' +
       '<div class="dl-job-status"></div>' +
       '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
-      '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">starting…</span><span class="dl-speed"></span></div>' +
+      '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">starting…</span><span class="dl-speed"></span><span class="dl-eta"></span></div>' +
       "</div>" +
       '<div class="dl-job-controls">' +
       '<button class="jc jc-pause" type="button" title="Pause">⏸</button>' +
@@ -167,8 +174,15 @@ window.VL = (function () {
     var row = rowFor(job);
     var now = Date.now(), dt = (now - job.lastTick) / 1000;
     if (dt >= 0.5 && job.loaded > job.lastLoaded) {
-      row.querySelector(".dl-speed").textContent = VL.fmt.bytes(Math.round((job.loaded - job.lastLoaded) / dt)) + "/s";
+      var bps = (job.loaded - job.lastLoaded) / dt;
+      row.querySelector(".dl-speed").textContent = VL.fmt.bytes(Math.round(bps)) + "/s";
       job.lastTick = now; job.lastLoaded = job.loaded;
+      // ETA from the measured speed, when the total size is known
+      var eta = row.querySelector(".dl-eta");
+      if (eta) {
+        var remain = job.total > job.loaded ? job.total - job.loaded : 0;
+        eta.textContent = remain > 0 && bps > 0 ? "~" + Math.max(1, Math.ceil(remain / bps)) + "s left" : "";
+      }
     }
   }
 
@@ -288,6 +302,21 @@ window.VL = (function () {
     }
   };
 
+  /* ---- settings (localStorage, shared by every engine) ---- */
+  VL.settings = {
+    KEY: "vl_settings",
+    defaults: { defaultQuality: "720p", audioFormat: "mp3", provider: "auto", theme: "dark" },
+    get: function () {
+      try { return { ...this.defaults, ...(JSON.parse(localStorage.getItem(this.KEY) || "{}")) }; }
+      catch (e) { return { ...this.defaults }; }
+    },
+    set: function (patch) {
+      var next = { ...this.get(), ...patch };
+      try { localStorage.setItem(this.KEY, JSON.stringify(next)); } catch (e) { /* storage blocked */ }
+      return next;
+    }
+  };
+
   /* ---- state helpers ---- */
   VL.state = {
     show: function (el, type, msg) {
@@ -358,14 +387,17 @@ window.VL = (function () {
     },
     resolve: function (url, opts) {
       opts = opts || {};
+      var settings = VL.settings.get();
+      var provider = opts.provider || (settings.provider !== "auto" ? settings.provider : undefined);
       return fetch(VL.api.endpoint(), {
         method: "POST",
         headers: { "Accept": "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({
           url: url,
-          videoQuality: opts.videoQuality || "1080",
+          videoQuality: opts.videoQuality || settings.defaultQuality || "1080",
           downloadMode: opts.downloadMode || "auto",
-          audioFormat: opts.audioFormat || "mp3"
+          audioFormat: opts.audioFormat || settings.audioFormat || "mp3",
+          ...(provider ? { provider: provider } : {})
         })
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
@@ -405,7 +437,33 @@ window.VL = (function () {
       return fetch(API_ORIGIN() + "/api/v1/create", {
         method: "POST",
         headers: { "Accept": "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ url: url, quality: quality || "720p" })
+        body: JSON.stringify({ url: url, quality: quality || VL.settings.get().defaultQuality || "720p" })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j && j.error) || ("API returned HTTP " + r.status));
+          return j;
+        });
+      });
+    },
+    // YouTube search (v1.3.0 worker): multi-select downloads without a link
+    search: function (q, filter, limit) {
+      return fetch(API_ORIGIN() + "/api/v1/search", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ q: q, filter: filter || "video", limit: limit || 25 })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error((j && j.error) || ("API returned HTTP " + r.status));
+          return j;
+        });
+      });
+    },
+    // playlist links: honest unsupported state (no provider lists items from a URL yet)
+    playlist: function (url) {
+      return fetch(API_ORIGIN() + "/api/v1/playlist", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url })
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (!r.ok) throw new Error((j && j.error) || ("API returned HTTP " + r.status));
@@ -480,6 +538,7 @@ window.VL = (function () {
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    VL.download.share(blob, job.filename); // mobile only: opens the share sheet, no-op on desktop
     VL.history.add({ name: job.filename, size: blob.size, platform: job.platform });
     var row = rowFor(job);
     row.querySelector(".dl-fill").className = "dl-fill done";
@@ -562,8 +621,20 @@ window.VL = (function () {
     }
   };
 
+  // share a saved file to WhatsApp etc. on mobile (no-op on desktop)
+  function shareFile(blob, filename) {
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [new File([blob], filename)] })) {
+        navigator.share({ files: [new File([blob], filename)], title: filename }).catch(function () {});
+        return true;
+      }
+    } catch (e) { /* share unsupported — the download already saved */ }
+    return false;
+  }
+
   // compatibility facade for the old call style (engines call VL.download.save)
   VL.download = {
+    share: shareFile,
     save: function (url, filename, opts) {
       opts = opts || {};
       var useTray = !!(opts.title || opts.thumbnail || opts.expected);

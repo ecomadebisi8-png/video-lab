@@ -119,29 +119,67 @@
   // ---- API mode (tiktok / x / others via endpoint) ----
   function loadApi() {
     S.fromApi = true;
-    var url = $("ot-api-url").value.trim();
-    if (!/^https?:\/\//i.test(url)) {
-      VL.state.show($("ot-state"), "error", "Paste a full link.");
+    var raw = $("ot-api-url").value.trim();
+    var urls = raw.split(/[\s,]+/).filter(function (u) { return /^https?:\/\//i.test(u); });
+    if (!urls.length) {
+      VL.state.show($("ot-state"), "error", "Paste a full link (or several, one per line).");
       return;
     }
     var b = $("ot-api-fetch");
     b.disabled = true; b.textContent = "Inspecting…";
     $("ot-result").hidden = true;
-    VL.state.show($("ot-state"), "loading", "Fetching metadata from the resolve API…");
-    VL.api.resolve(url).then(function (d) {
-      if (!d.url && d.needsCreate) {
-        VL.state.show($("ot-state"), "error", "This link needs the YouTube engine (youtube.html) — it builds renditions there.");
-        return;
-      }
-      mountResult(d);
-      VL.state.show($("ot-state"), "success", "Metadata loaded.");
-    }).catch(function (err) {
-      VL.state.show($("ot-state"), "error", err.message || "Resolve failed (platform may be unsupported by the API).");
+    // one link: the classic rich result card
+    if (urls.length === 1) {
+      var url = urls[0];
+      VL.state.show($("ot-state"), "loading", "Fetching metadata from the resolve API…");
+      VL.api.resolve(url).then(function (d) {
+        if (!d.url && d.needsCreate) {
+          VL.state.show($("ot-state"), "error", "This link needs the YouTube engine (youtube.html) — it builds renditions there.");
+          return;
+        }
+        mountResult(d);
+        VL.state.show($("ot-state"), "success", "Metadata loaded.");
+      }).catch(function (err) {
+        VL.state.show($("ot-state"), "error", err.message || "Resolve failed (platform may be unsupported by the API).");
+      }).finally(function () { b.disabled = false; b.textContent = "Inspect"; });
+      return;
+    }
+    // many links: queue them all through the manager, then report
+    VL.state.show($("ot-state"), "loading", "Queueing " + urls.length + " links — watch the tray…");
+    var chain = Promise.resolve();
+    var queued = 0;
+    urls.forEach(function (u) {
+      chain = chain.then(function () {
+        return VL.api.resolve(u).then(function (d) {
+          var target = (d.formats && d.formats.length && d.formats[0].url) || d.url;
+          if (!target) return;
+          queued++;
+          return VL.downloads.enqueue({
+            url: target, filename: (d.filename || d.title || "video").replace(/[\\/:*?"<>|]+/g, "_"),
+            title: d.title || target, thumbnail: d.thumbnail, expected: d.size,
+            platform: "other", status: "downloading…"
+          });
+        }).catch(function (e) { console.warn("multi-link failed", u, e); });
+      });
+    });
+    chain.then(function () {
+      VL.state.show($("ot-state"), "success", queued + " of " + urls.length + " links queued — check the tray.");
     }).finally(function () { b.disabled = false; b.textContent = "Inspect"; });
   }
 
   $("ot-fetch").onclick = loadDirect;
   $("ot-api-fetch").onclick = loadApi;
+  $("ot-paste").onclick = function () {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      VL.state.show($("ot-state"), "error", "Clipboard needs a secure page or a newer browser.");
+      return;
+    }
+    navigator.clipboard.readText().then(function (t) {
+      if (t) { $("ot-api-url").value = t.trim(); VL.state.show($("ot-state"), "success", "Pasted — one link inspects, several queue."); }
+    }).catch(function () {
+      VL.state.show($("ot-state"), "error", "Clipboard permission denied — paste manually.");
+    });
+  };
   $("ot-url").addEventListener("keydown", function (e) { if (e.key === "Enter") loadDirect(); });
   $("ot-api-url").addEventListener("keydown", function (e) { if (e.key === "Enter") loadApi(); });
   $("ot-file").addEventListener("change", function (e) { loadLocal(e.target.files[0]); });
