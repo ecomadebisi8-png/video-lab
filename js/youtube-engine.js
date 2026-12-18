@@ -352,7 +352,13 @@
     items.forEach(function (it) {
       chain = chain.then(function () {
         return VL.api.resolve(it.url).then(function (d) {
-          var quality = d.formats && d.formats.length ? d.formats[0].quality : VL.settings.get().defaultQuality;
+          // honor the settings default; fall back to a sane mid quality, never the data-saver tier
+          var want = VL.settings.get().defaultQuality;
+          var quality = want || "720p";
+          if (d.formats && d.formats.length && !d.formats.some(function (f) { return f.quality === quality; })) {
+            quality = d.formats.filter(function (f) { return f.kind === "video"; }).map(function (f) { return f.quality; })
+              .filter(function (q) { return parseInt(q) <= 720; }).pop() || d.formats[0].quality;
+          }
           return VL.api.create(it.url, quality).then(function (res) {
             return VL.downloads.enqueue({
               url: res.url, filename: res.filename || (it.title || "video") + ".mp4",
