@@ -22,6 +22,7 @@ window.VL = (function () {
         '<a href="youtube.html"' + (active === "YouTube" ? ' class="active"' : "") + ">YouTube</a>" +
         '<a href="facebook.html"' + (active === "Meta" ? ' class="active"' : "") + ">Facebook/IG</a>" +
         '<a href="others.html"' + (active === "Others" ? ' class="active"' : "") + ">Others</a>" +
+        '<a href="admin.html"' + (active === "Admin" ? ' class="active"' : "") + ">Admin</a>" +
         "</nav>";
       // static markup only, no user data — safe innerHTML
       var f = document.getElementById("vl-footer");
