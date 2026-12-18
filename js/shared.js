@@ -375,6 +375,7 @@ window.VL = (function () {
     endpoint: function () {
       return localStorage.getItem("vl_api_endpoint") || DEFAULT_API;
     },
+    origin: function () { return API_ORIGIN(); }, // public handle for sibling modules (admin.js)
     proxyUrl: function (url) {
       // route cross-origin http(s) URLs through the worker proxy (CORS-safe + Range support)
       if (/^(blob:|data:)/.test(url)) return url;

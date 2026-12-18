@@ -9,7 +9,7 @@
 
   function call(path, opts) {
     opts = opts || {};
-    return fetch(API_ORIGIN() + path, {
+    return fetch(VL.api.origin() + path, {
       headers: Object.assign({ Authorization: "Bearer " + token() }, opts.headers || {}),
     }).then(function (r) {
       if (r.status === 401) { setToken(""); showGate("Token rejected — locked."); throw new Error("unauthorized"); }
@@ -120,7 +120,7 @@
     var t = $("adm-token").value.trim();
     if (!t) return;
     setToken(t);
-    fetch(API_ORIGIN() + "/api/v1/admin/login", {
+    fetch(VL.api.origin() + "/api/v1/admin/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
       body: JSON.stringify({ token: t }),
