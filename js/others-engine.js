@@ -49,6 +49,10 @@
   $("ot-download").onclick = function () {
     var name = $("ot-filename").value.trim() || "video";
     var b = $("ot-download");
+    if (!S.data || !S.data.url) { // no successful inspect yet (or it failed)
+      VL.state.show($("ot-state"), "error", "Inspect a link first — the download needs metadata from a working resolve.");
+      return;
+    }
     b.disabled = true; b.textContent = "Preparing…";
     var plat = /^(blob:|data:)/.test(S.data.url) ? "local" : (S.fromApi ? "other" : "link");
     VL.download.save(S.data.url, name, { title: S.data.title || name, thumbnail: S.data.thumbnail, platform: plat })
