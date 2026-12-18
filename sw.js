@@ -11,6 +11,7 @@ var SHELL = [
   "./css/shared.css",
   "./js/shared.js",
   "./js/settings.js",
+  "./js/admin.js",
   "./js/youtube-engine.js",
   "./js/facebook-engine.js",
   "./js/others-engine.js",

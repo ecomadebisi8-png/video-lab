@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoLab — Admin · Request Log</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#090c12">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="css/shared.css?v=13">
+</head>
+<body data-active="hub">
+<header class="topnav"><a class="logo" href="index.html"><span class="logo-icon">▶</span><span>VideoLab</span><em>admin</em></a>
+<nav><a href="index.html">Hub</a><a href="youtube.html">YouTube</a><a href="facebook.html">Facebook/IG</a><a href="others.html">Others</a></nav></header>
+<main>
+<section class="card" id="gate">
+  <h3 class="section-label" style="margin-top:0">Admin token</h3>
+  <div class="urlbar">
+    <input id="adm-token" type="password" placeholder="Bearer token (ADMIN_TOKEN on the worker)">
+    <button id="adm-open" class="btn primary">Unlock</button>
+  </div>
+  <p class="hint">Read-only view of the request log: which engine each hit used, every route on the worker, response codes, timings and visitor IPs. The token lives in this tab only.</p>
+</section>
+
+<section id="adm-panel" hidden>
+  <div class="card">
+    <div class="editor" style="margin-bottom:14px">
+      <span class="hint" style="margin:0" id="adm-window">last 7 days</span>
+      <select id="adm-days" class="select" style="max-width:140px">
+        <option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option>
+      </select>
+      <button id="adm-refresh" class="btn">Refresh</button>
+      <button id="adm-lock" class="btn" type="button">Lock</button>
+    </div>
+    <h3 class="section-label" style="margin-top:0">Totals</h3>
+    <div class="stats-row" id="adm-totals"></div>
+  </div>
+
+  <div class="card">
+    <h3 class="section-label" style="margin-top:0">Which engine people use</h3>
+    <table class="log-table" id="adm-platforms"><tbody></tbody></table>
+    <h3 class="section-label" style="margin-top:18px">Routes hit on the worker</h3>
+    <table class="log-table" id="adm-routes"><tbody></tbody></table>
+    <h3 class="section-label" style="margin-top:18px">Top visitor IPs</h3>
+    <table class="log-table" id="adm-ips"><tbody></tbody></table>
+    <h3 class="section-label" style="margin-top:18px">Credits + daily rollups</h3>
+    <table class="log-table" id="adm-daily"><tbody></tbody></table>
+  </div>
+
+  <div class="card">
+    <h3 class="section-label" style="margin-top:0">Request log</h3>
+    <div class="editor" style="margin-bottom:12px; flex-wrap:wrap">
+      <select id="adm-f-route" class="select" style="max-width:220px"><option value="">every route</option></select>
+      <select id="adm-f-platform" class="select" style="max-width:160px">
+        <option value="">every engine</option><option value="youtube">youtube</option><option value="tiktok">tiktok</option>
+        <option value="instagram">instagram</option><option value="facebook">facebook</option>
+      </select>
+      <input id="adm-f-ip" type="text" class="select" style="max-width:160px" placeholder="ip (exact)">
+      <label class="hint" style="margin:0"><input type="checkbox" id="adm-f-err" style="width:auto"> failures only</label>
+      <button id="adm-f-apply" class="btn primary">Filter</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="log-table" id="adm-logs">
+        <thead><tr><th>time</th><th>ip</th><th>route</th><th>engine</th><th>provider</th><th>code</th><th>ms</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="footer" id="vl-footer"></footer>
+<script src="js/shared.js?v=13"></script>
+<script src="js/admin.js?v=13"></script>
+<script>VL.ui.chrome('Hub');</script>
+</body>
+</html>
