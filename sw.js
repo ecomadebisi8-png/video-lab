@@ -1,6 +1,6 @@
 /* VideoLab service worker — offline app shell (network-first for API calls).
    Bump CACHE version on every deploy to force fresh shell. */
-var CACHE = "videolab-shell-v2";
+var CACHE = "videolab-shell-v3";
 var SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ var SHELL = [
   "./facebook.html",
   "./others.html",
   "./history.html",
+  "./admin.html",
   "./css/shared.css",
   "./js/shared.js",
   "./js/settings.js",
@@ -50,7 +51,7 @@ self.addEventListener("fetch", function (e) {
   var url = new URL(req.url);
   if (url.origin !== location.origin) return; // never touch provider/worker traffic
 
-  // navigation: network-first for HTML so new pages (history.html) appear immediately
+  // navigation: network-first for HTML so new pages appear immediately
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req)
@@ -61,11 +62,23 @@ self.addEventListener("fetch", function (e) {
           }
           return res;
         })
-        .catch(function () { return caches.match("./index.html"); })
+        .catch(function () {
+          // Network failed: try cache for the EXACT requested URL first
+          return caches.match(req.url).then(function (cached) {
+            if (cached) return cached;
+            // Only fall back to index.html for root path
+            var path = new URL(req.url).pathname;
+            if (path === "/" || path === "/index.html" || path === "") {
+              return caches.match("./index.html");
+            }
+            // For other pages, let the browser handle 404 naturally
+            return new Response("", { status: 404, statusText: "Not Found" });
+          });
+        })
     );
     return;
   }
-  
+
   // static assets: cache-first
   e.respondWith(
     caches.match(req).then(function (hit) {
