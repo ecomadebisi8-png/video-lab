@@ -12,6 +12,23 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
+  // Handle re-download from history page
+  var rd = sessionStorage.getItem("vl_history_redownload");
+  if (rd) {
+    sessionStorage.removeItem("vl_history_redownload");
+    try {
+      var rdData = JSON.parse(rd);
+      if (rdData && rdData.url && rdData.platform === "youtube") {
+        setTimeout(function () {
+          if ($("yt-url")) {
+            $("yt-url").value = rdData.url;
+            VL.state.show($("yt-state"), "success", "Loaded from history — hit Inspect.");
+          }
+        }, 100);
+      }
+    } catch (e) {}
+  }
+
   function extractId(u) {
     var m = u.match(/[?&]v=([A-Za-z0-9_-]{11})/) || u.match(/youtu\.be\/([A-Za-z0-9_-]{11})/) || u.match(/shorts\/([A-Za-z0-9_-]{11})/);
     return m ? m[1] : null;

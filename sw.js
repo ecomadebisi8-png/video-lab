@@ -8,6 +8,7 @@ var SHELL = [
   "./youtube.html",
   "./facebook.html",
   "./others.html",
+  "./history.html",
   "./css/shared.css",
   "./js/shared.js",
   "./js/settings.js",
@@ -15,6 +16,7 @@ var SHELL = [
   "./js/youtube-engine.js",
   "./js/facebook-engine.js",
   "./js/others-engine.js",
+  "./js/history.js",
   "./favicon.svg",
   "./favicon.png",
   "./manifest.webmanifest"
@@ -28,10 +30,19 @@ self.addEventListener("install", function (e) {
 self.addEventListener("activate", function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }))
     })
   );
   self.clients.claim();
+});
+
+// Notify clients when a new SW is ready
+self.addEventListener("controllerchange", function () {
+  self.clients.matchAll().then(function (clients) {
+    clients.forEach(function (client) {
+      client.postMessage({ type: "SW_UPDATED" });
+    });
+  });
 });
 
 self.addEventListener("fetch", function (e) {

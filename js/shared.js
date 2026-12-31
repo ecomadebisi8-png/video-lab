@@ -4,12 +4,59 @@ window.VL = (function () {
 
   var VL = window.VL || {};
 
+  var deferredPrompt = null; // for PWA install
+
   /* ---- PWA: register the offline shell (GitHub Pages is https, so it installs) ---- */
   if ("serviceWorker" in navigator && location.protocol.indexOf("https") === 0) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("sw.js").catch(function () { /* offline shell is a bonus */ });
     });
   }
+
+  // Listen for SW updates
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      VL.ui.toast("New version ready — refresh to update");
+    });
+    navigator.serviceWorker.addEventListener("message", function (e) {
+      if (e.data && e.data.type === "SW_UPDATED") {
+        VL.ui.toast("New version ready — refresh to update");
+      }
+    });
+  }
+
+  // PWA install prompt
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    // Show install button after a short delay (don't be annoying)
+    setTimeout(function () { VL.ui.showInstallPrompt(); }, 15000);
+  });
+
+  // Initialize theme on load
+  window.addEventListener("load", function () { VL.theme.init(); });
+
+  // Handle shared job links (?job= parameter)
+  window.addEventListener("load", function () {
+    var params = new URLSearchParams(location.search);
+    var jobParam = params.get("job");
+    if (jobParam) {
+      var jobData = VL.share.decode(jobParam);
+      if (jobData && jobData.u) {
+        // Store in sessionStorage for the engine to pick up
+        sessionStorage.setItem("vl_history_redownload", JSON.stringify({
+          url: jobData.u,
+          title: jobData.t,
+          platform: jobData.p,
+          quality: jobData.q,
+          format: jobData.f
+        }));
+        VL.ui.toast("Shared job loaded — hit Inspect");
+        // Clean up URL
+        history.replaceState({}, document.title, location.pathname);
+      }
+    }
+  });
 
   /* ---- header/footer chrome (DRY across pages) ---- */
   VL.ui = {
@@ -22,6 +69,7 @@ window.VL = (function () {
         '<a href="youtube.html"' + (active === "YouTube" ? ' class="active"' : "") + ">YouTube</a>" +
         '<a href="facebook.html"' + (active === "Meta" ? ' class="active"' : "") + ">Facebook/IG</a>" +
         '<a href="others.html"' + (active === "Others" ? ' class="active"' : "") + ">Others</a>" +
+        '<a href="history.html"' + (active === "History" ? ' class="active"' : "") + ">History</a>" +
         '<a href="admin.html"' + (active === "Admin" ? ' class="active"' : "") + ">Admin</a>" +
         "</nav>";
       // static markup only, no user data — safe innerHTML
@@ -34,6 +82,37 @@ window.VL = (function () {
       b.className = "badge" + (cls ? " " + cls : "");
       b.textContent = text;
       return b;
+    },
+    // PWA install prompt
+    showInstallPrompt: function () {
+      if (!deferredPrompt) return;
+      var existing = document.getElementById("vl-install-prompt");
+      if (existing) return;
+      var btn = document.createElement("div");
+      btn.id = "vl-install-prompt";
+      btn.style.cssText =
+        "position:fixed;bottom:90px;left:50%;transform:translateX(-50%);z-index:80;" +
+        "display:flex;align-items:center;gap:12px;padding:12px 18px;" +
+        "border-radius:999px;border:1px solid var(--border);" +
+        "background:color-mix(in srgb, var(--card) 95%, transparent);backdrop-filter:blur(12px);" +
+        "color:var(--text);font-size:.85rem;font-weight:600;box-shadow:var(--shadow-lg);" +
+        "animation:toast-in .25s var(--ease) both;";
+      btn.innerHTML =
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+        '<span>Install VideoLab</span>' +
+        '<button style="background:none;border:none;color:var(--muted);font-size:1.2rem;line-height:1;padding:0 0 0 8px;cursor:pointer" title="Dismiss">&times;</button>';
+      btn.querySelector("button").onclick = function (e) { e.stopPropagation(); btn.remove(); };
+      btn.onclick = function () {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(function (choice) {
+          if (choice.outcome === "accepted") { VL.ui.toast("VideoLab installed! 🎉"); }
+          deferredPrompt = null;
+          btn.remove();
+        });
+      };
+      document.body.appendChild(btn);
+      // Auto-dismiss after 30s
+      setTimeout(function () { if (btn.parentNode) btn.remove(); }, 30000);
     }
   };
 
@@ -78,13 +157,21 @@ window.VL = (function () {
     trayEl.id = "vl-tray";
     trayEl.className = "dl-tray";
     trayEl.hidden = true;
+    trayEl.setAttribute("role", "dialog");
+    trayEl.setAttribute("aria-label", "Download queue");
+    trayEl.setAttribute("aria-modal", "true");
     trayEl.innerHTML =
       '<div class="dl-tray-head"><span class="dl-tray-title">Downloads</span>' +
-      '<button class="dl-close" title="Hide">&times;</button></div>' +
-      '<div class="dl-jobs"></div>' +
+      '<div class="dl-tray-batch">' +
+      '<button class="jc jc-pause-all" type="button" title="Pause all" aria-label="Pause all downloads">⏸</button>' +
+      '<button class="jc jc-resume-all" type="button" title="Resume all" hidden aria-label="Resume all downloads">▶</button>' +
+      '<button class="jc jc-cancel-all" type="button" title="Cancel all" aria-label="Cancel all downloads">✕</button>' +
+      '</div>' +
+      '<button class="dl-close" title="Hide" aria-label="Close download tray">&times;</button></div>' +
+      '<div class="dl-jobs" role="list" aria-label="Active downloads"></div>' +
       '<div class="dl-recent">' +
-      '<div class="dl-recent-head"><span>Recent</span><button class="dl-clear" type="button">clear</button></div>' +
-      '<div class="dl-recent-list"></div>' +
+      '<div class="dl-recent-head"><span>Recent</span><button class="dl-clear" type="button" aria-label="Clear recent downloads">clear</button></div>' +
+      '<div class="dl-recent-list" role="list" aria-label="Recent downloads"></div>' +
       "</div>";
     document.body.appendChild(trayEl);
     jobsEl = trayEl.querySelector(".dl-jobs");
@@ -95,6 +182,13 @@ window.VL = (function () {
       VL.ui.tray.renderRecent();
       scheduleAutoHide();
     };
+    // Batch operation buttons
+    var pauseAllBtn = trayEl.querySelector(".jc-pause-all");
+    var resumeAllBtn = trayEl.querySelector(".jc-resume-all");
+    var cancelAllBtn = trayEl.querySelector(".jc-cancel-all");
+    pauseAllBtn.onclick = function () { VL.downloads.pauseAll(); };
+    resumeAllBtn.onclick = function () { VL.downloads.resumeAll(); };
+    cancelAllBtn.onclick = function () { VL.downloads.cancelAll(); };
     trayEl.addEventListener("mouseenter", function () {
       hoverPaused = true;
       if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
@@ -116,18 +210,20 @@ window.VL = (function () {
     var row = document.createElement("div");
     row.className = "dl-job";
     row.setAttribute("data-id", job.id);
+    row.setAttribute("role", "listitem");
+    row.setAttribute("aria-label", "Downloading: " + (job.title || job.filename));
     row.innerHTML =
-      (job.thumbnail ? '<img class="dl-thumb" src="' + encodeURI(job.thumbnail) + '" alt="">' : '<div class="dl-thumb dl-thumb-empty">▶</div>') +
+      (job.thumbnail ? '<img class="dl-thumb" src="' + encodeURI(job.thumbnail) + '" alt="">' : '<div class="dl-thumb dl-thumb-empty" aria-hidden="true">▶</div>') +
       '<div class="dl-job-main">' +
       '<div class="dl-job-title"></div>' +
-      '<div class="dl-job-status"></div>' +
-      '<div class="dl-bar"><div class="dl-fill streaming"></div></div>' +
+      '<div class="dl-job-status" aria-live="polite"></div>' +
+      '<div class="dl-bar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="dl-fill streaming"></div></div>' +
       '<div class="dl-nums"><span class="dl-pct">0%</span><span class="dl-bytes">starting…</span><span class="dl-speed"></span><span class="dl-eta"></span></div>' +
       "</div>" +
       '<div class="dl-job-controls">' +
-      '<button class="jc jc-pause" type="button" title="Pause">⏸</button>' +
-      '<button class="jc jc-resume" type="button" title="Resume" hidden>▶</button>' +
-      '<button class="jc jc-cancel" type="button" title="Cancel">✕</button>' +
+      '<button class="jc jc-pause" type="button" title="Pause" aria-label="Pause download">⏸</button>' +
+      '<button class="jc jc-resume" type="button" title="Resume" hidden aria-label="Resume download">▶</button>' +
+      '<button class="jc jc-cancel" type="button" title="Cancel" aria-label="Cancel download">✕</button>' +
       "</div>";
     row.querySelector(".dl-job-title").textContent = job.title || job.filename;
     row.querySelector(".jc-pause").onclick = function () { VL.downloads.pause(job.id); };
@@ -165,10 +261,18 @@ window.VL = (function () {
     row.querySelector(".jc-pause").hidden = job.state !== "downloading";
     row.querySelector(".jc-resume").hidden = job.state !== "paused";
     row.querySelector(".jc-cancel").hidden = job.state === "error";
+    // Update progressbar ARIA
+    var pct = job.total > 0 ? Math.min(100, Math.floor((job.loaded / job.total) * 100)) : 0;
+    var bar = row.querySelector(".dl-bar");
+    if (bar) {
+      bar.setAttribute("aria-valuenow", pct);
+      bar.setAttribute("aria-valuetext", pct + "% complete");
+    }
     if (job.state === "error") {
       row.querySelector(".dl-job-status").textContent = job.error || "failed";
       setTimeout(function () { if (job.state === "error") VL.downloads.cancel(job.id); }, 8000);
     }
+    updateBatchButtons();
   }
 
   function paintSpeed(job) {
@@ -197,6 +301,18 @@ window.VL = (function () {
     }
   }
 
+  function updateBatchButtons() {
+    if (!trayEl) return;
+    var downloading = jobs.filter(function (j) { return j.state === "downloading"; });
+    var paused = jobs.filter(function (j) { return j.state === "paused"; });
+    var pauseAllBtn = trayEl.querySelector(".jc-pause-all");
+    var resumeAllBtn = trayEl.querySelector(".jc-resume-all");
+    var cancelAllBtn = trayEl.querySelector(".jc-cancel-all");
+    if (pauseAllBtn) pauseAllBtn.hidden = downloading.length === 0;
+    if (resumeAllBtn) resumeAllBtn.hidden = paused.length === 0;
+    if (cancelAllBtn) cancelAllBtn.hidden = downloading.length === 0 && paused.length === 0;
+  }
+
   function scheduleAutoHide() {
     if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
     if (hoverPaused) return;
@@ -215,10 +331,34 @@ window.VL = (function () {
       t.classList.remove("done");
       if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
       paintFab();
+      updateBatchButtons();
+      // Focus trap: focus first focusable element
+      var focusable = t.querySelector("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
+      if (focusable) focusable.focus();
+      // Add keydown listener for trap
+      this._focusTrap = function (e) {
+        if (e.key !== "Tab") return;
+        var focusables = Array.from(t.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"));
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      };
+      document.addEventListener("keydown", this._focusTrap);
     },
     hideTray: function () {
       if (trayEl) trayEl.hidden = true;
       paintFab();
+      // Remove focus trap
+      if (this._focusTrap) {
+        document.removeEventListener("keydown", this._focusTrap);
+        this._focusTrap = null;
+      }
     },
     hide: function () { this.hideTray(); },
     renderRecent: function () {
@@ -304,19 +444,49 @@ window.VL = (function () {
   };
 
   /* ---- settings (localStorage, shared by every engine) ---- */
-  VL.settings = {
-    KEY: "vl_settings",
-    defaults: { defaultQuality: "720p", audioFormat: "mp3", provider: "auto", theme: "dark" },
-    get: function () {
-      try { return { ...this.defaults, ...(JSON.parse(localStorage.getItem(this.KEY) || "{}")) }; }
-      catch (e) { return { ...this.defaults }; }
-    },
-    set: function (patch) {
-      var next = { ...this.get(), ...patch };
-      try { localStorage.setItem(this.KEY, JSON.stringify(next)); } catch (e) { /* storage blocked */ }
-      return next;
-    }
-  };
+    VL.settings = {
+      KEY: "vl_settings",
+      defaults: { defaultQuality: "720p", audioFormat: "mp3", provider: "auto", theme: "dark" },
+      get: function () {
+        try { return { ...this.defaults, ...(JSON.parse(localStorage.getItem(this.KEY) || "{}")) }; }
+        catch (e) { return { ...this.defaults }; }
+      },
+      set: function (patch) {
+        var next = { ...this.get(), ...patch };
+        try { localStorage.setItem(this.KEY, JSON.stringify(next)); } catch (e) { /* storage blocked */ }
+        // Apply theme immediately
+        if (patch.theme) VL.theme.apply(patch.theme);
+        return next;
+      }
+    };
+
+    /* ---- theme system ---- */
+    VL.theme = {
+      init: function () {
+        var s = VL.settings.get();
+        var theme = s.theme || "dark";
+        // Respect system preference if set to "system"
+        if (theme === "system") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", theme);
+        // Listen for system changes
+        if (window.matchMedia) {
+          window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function (e) {
+            var s2 = VL.settings.get();
+            if (s2.theme === "system") {
+              document.documentElement.setAttribute("data-theme", e.matches ? "dark" : "light");
+            }
+          });
+        }
+      },
+      apply: function (theme) {
+        if (theme === "system") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+    };
 
   /* ---- state helpers ---- */
   VL.state = {
@@ -548,7 +718,15 @@ window.VL = (function () {
     row.querySelector(".dl-pct").textContent = "100%";
     row.querySelector(".dl-job-status").textContent = "saved · " + VL.fmt.bytes(blob.size);
     row.querySelector(".dl-bytes").textContent = "complete";
+    // Add share button for the completed download
+    var shareBtn = document.createElement("button");
+    shareBtn.className = "jc jc-share";
+    shareBtn.type = "button";
+    shareBtn.title = "Share link";
+    shareBtn.textContent = "↗";
+    shareBtn.onclick = function () { VL.share.job(job); };
     row.querySelector(".dl-job-controls").innerHTML = "";
+    row.querySelector(".dl-job-controls").appendChild(shareBtn);
     row.classList.add("saved");
     setTimeout(function () { if (job.state === "saving") row.remove(); }, 6000);
     job.state = "saved";
@@ -558,6 +736,42 @@ window.VL = (function () {
     scheduleAutoHide();
     paintFab();
   }
+
+  // Shareable job links
+  VL.share = {
+    // Encode job data into a URL fragment
+    encode: function (job) {
+      var data = {
+        u: job.url,
+        t: job.title,
+        p: job.platform,
+        q: job.quality || "",
+        f: job.format || ""
+      };
+      return location.origin + location.pathname.replace(/[^/]*$/, "") + "?job=" + btoa(JSON.stringify(data));
+    },
+    // Decode job data from URL fragment
+    decode: function (str) {
+      try {
+        var data = JSON.parse(atob(str));
+        return data.u ? data : null;
+      } catch (e) { return null; }
+    },
+    // Handle a shared job link
+    job: function (job) {
+      var url = VL.share.encode(job);
+      if (navigator.share) {
+        navigator.share({ title: job.title || "VideoLab download", text: "Download via VideoLab", url: url })
+          .catch(function (e) { if (e.name !== "AbortError") console.warn(e); });
+      } else {
+        navigator.clipboard.writeText(url).then(function () {
+          VL.ui.toast("Link copied to clipboard!");
+        }).catch(function () {
+          VL.ui.toast("Could not copy link");
+        });
+      }
+    }
+  };
 
   VL.downloads = {
     enqueue: function (opts) {
@@ -620,6 +834,44 @@ window.VL = (function () {
     },
     active: function () {
       return jobs.filter(function (j) { return j.state === "downloading" || j.state === "paused"; });
+    },
+    pauseAll: function () {
+      var activeJobs = jobs.filter(function (j) { return j.state === "downloading"; });
+      activeJobs.forEach(function (job) {
+        job.state = "paused";
+        if (job.reader) { try { job.reader.cancel(); } catch (e) {} }
+        paintJob(job);
+      });
+      updateBatchButtons();
+      paintFab();
+    },
+    resumeAll: function () {
+      var pausedJobs = jobs.filter(function (j) { return j.state === "paused"; });
+      pausedJobs.forEach(function (job) {
+        if (job.loaded > 0 && job.resumable) {
+          streamJob(job);
+        } else {
+          job.parts = []; job.loaded = 0;
+          streamJob(job);
+        }
+        paintJob(job);
+      });
+      updateBatchButtons();
+      paintFab();
+    },
+    cancelAll: function () {
+      var activeJobs = jobs.filter(function (j) { return j.state === "downloading" || j.state === "paused"; });
+      activeJobs.forEach(function (job) {
+        job.state = "cancelled";
+        if (job.reader) { try { job.reader.cancel(); } catch (e) {} }
+        var row = jobsEl ? jobsEl.querySelector('[data-id="' + job.id + '"]') : null;
+        if (row) row.remove();
+        if (job.reject) job.reject(new Error("cancelled"));
+      });
+      jobs = jobs.filter(function (j) { return j.state !== "downloading" && j.state !== "paused"; });
+      updateBatchButtons();
+      scheduleAutoHide();
+      paintFab();
     }
   };
 
@@ -818,6 +1070,378 @@ window.VL = (function () {
       });
     }
   };
+
+  /* ---- Command palette (Ctrl+K) & keyboard shortcuts ---- */
+  VL.cmd = {
+    open: false,
+    overlay: null,
+    input: null,
+    resultsEl: null,
+    items: [],
+
+    init: function () {
+      // Build command items
+      this.items = [
+        { id: "nav-hub", label: "Go to Hub", section: "Navigation", keys: "H", action: function () { location.href = "index.html"; } },
+        { id: "nav-yt", label: "YouTube Engine", section: "Navigation", keys: "Y", action: function () { location.href = "youtube.html"; } },
+        { id: "nav-meta", label: "Meta (FB/IG) Engine", section: "Navigation", keys: "M", action: function () { location.href = "facebook.html"; } },
+        { id: "nav-others", label: "Others Engine", section: "Navigation", keys: "O", action: function () { location.href = "others.html"; } },
+        { id: "nav-history", label: "Download History", section: "Navigation", keys: "Shift+H", action: function () { location.href = "history.html"; } },
+        { id: "nav-admin", label: "Admin Dashboard", section: "Navigation", keys: "A", action: function () { location.href = "admin.html"; } },
+        { id: "tray-show", label: "Show Download Tray", section: "Downloads", keys: "T", action: function () { VL.ui.tray.showTray(); } },
+        { id: "tray-hide", label: "Hide Download Tray", section: "Downloads", keys: "Shift+T", action: function () { VL.ui.tray.hideTray(); } },
+        { id: "tray-pause-all", label: "Pause All Downloads", section: "Downloads", keys: "P", action: function () { VL.downloads.pauseAll(); } },
+        { id: "tray-resume-all", label: "Resume All Downloads", section: "Downloads", keys: "Shift+P", action: function () { VL.downloads.resumeAll(); } },
+        { id: "tray-cancel-all", label: "Cancel All Downloads", section: "Downloads", keys: "X", action: function () { VL.downloads.cancelAll(); } },
+        { id: "theme-toggle", label: "Toggle Theme (Dark/Light/System)", section: "Settings", keys: "D", action: function () { VL.theme.cycle(); } },
+        { id: "settings", label: "Open Settings", section: "Settings", keys: "S", action: function () { document.getElementById("vl-settings")?.scrollIntoView({ behavior: "smooth" }); } },
+        { id: "search-yt", label: "Search YouTube", section: "Actions", keys: "/", action: function () { var el = document.getElementById("yt-q"); if (el) { el.focus(); el.select(); } } },
+        { id: "clear-history", label: "Clear Download History", section: "Actions", keys: "Shift+X", action: function () { if (confirm("Clear all download history?")) VL.history.clear(); } },
+      ];
+
+      // Create overlay
+      this.overlay = document.createElement("div");
+      this.overlay.id = "vl-cmd";
+      this.overlay.style.cssText =
+        "position:fixed;top:0;left:0;right:0;bottom:0;z-index:100;display:none;" +
+        "background:rgba(9,12,18,.6);backdrop-filter:blur(4px);";
+      this.overlay.innerHTML =
+        '<div style="position:absolute;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw-48px));">' +
+        '<div class="card" style="padding:0;overflow:hidden;">' +
+        '<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border-soft);">' +
+        '<kbd style="font-family:var(--mono);font-size:.7rem;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted)">⌘</kbd>' +
+        '<kbd style="font-family:var(--mono);font-size:.7rem;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted)">K</kbd>' +
+        '<input id="vl-cmd-input" type="text" placeholder="Type a command…" style="flex:1;border:none;background:transparent;color:var(--text);font:inherit;font-size:1rem;outline:none;" autocomplete="off">' +
+        '<kbd style="font-family:var(--mono);font-size:.7rem;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted)">Esc</kbd>' +
+        '</div>' +
+        '<div id="vl-cmd-results" style="max-height:50vh;overflow-y:auto;"></div>' +
+        '</div></div>';
+      document.body.appendChild(this.overlay);
+
+      this.input = this.overlay.querySelector("#vl-cmd-input");
+      this.resultsEl = this.overlay.querySelector("#vl-cmd-results");
+
+      this.input.addEventListener("input", function () { VL.cmd.filter(this.value); });
+      this.input.addEventListener("keydown", function (e) { VL.cmd.onKeydown(e); });
+      this.overlay.addEventListener("click", function (e) { if (e.target === this) VL.cmd.close(); });
+
+      // Global keyboard shortcuts
+      document.addEventListener("keydown", function (e) {
+        // Ctrl+K / Cmd+K to open palette
+        if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+          e.preventDefault();
+          VL.cmd.open ? VL.cmd.close() : VL.cmd.openPalette();
+        }
+        // Escape to close
+        if (e.key === "Escape" && VL.cmd.open) {
+          VL.cmd.close();
+        }
+        // Quick shortcuts without palette
+        if (!VL.cmd.open && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+          switch (e.key.toLowerCase()) {
+            case "h": if (!e.shiftKey) location.href = "index.html"; break;
+            case "y": location.href = "youtube.html"; break;
+            case "m": location.href = "facebook.html"; break;
+            case "o": location.href = "others.html"; break;
+            case "a": location.href = "admin.html"; break;
+            case "t": VL.ui.tray.showTray(); break;
+            case "d": VL.theme.cycle(); break;
+            case "/": var el = document.getElementById("yt-q"); if (el) { e.preventDefault(); el.focus(); el.select(); } break;
+          }
+        }
+        if (!VL.cmd.open && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+          if (e.shiftKey) {
+            switch (e.key.toLowerCase()) {
+              case "h": location.href = "history.html"; break;
+              case "t": VL.ui.tray.hideTray(); break;
+              case "p": VL.downloads.resumeAll(); break;
+              case "x": VL.downloads.cancelAll(); break;
+            }
+          }
+        }
+        // Space to play/pause focused video
+        if (e.key === " " && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA" && document.activeElement.tagName !== "BUTTON") {
+          var v = document.querySelector(".mini-video:not([hidden])");
+          if (v) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+        }
+      });
+    },
+
+    openPalette: function () {
+      this.open = true;
+      this.overlay.style.display = "block";
+      this.filter("");
+      this.input.focus();
+    },
+
+    close: function () {
+      this.open = false;
+      this.overlay.style.display = "none";
+      this.input.value = "";
+      this.input.blur();
+    },
+
+    filter: function (q) {
+      q = (q || "").toLowerCase().trim();
+      this.resultsEl.innerHTML = "";
+      var grouped = {};
+      this.items.forEach(function (item) {
+        var match = !q ||
+          item.label.toLowerCase().includes(q) ||
+          item.keys.toLowerCase().includes(q) ||
+          item.section.toLowerCase().includes(q);
+        if (match) {
+          if (!grouped[item.section]) grouped[item.section] = [];
+          grouped[item.section].push(item);
+        }
+      });
+      var hasResults = false;
+      for (var sec in grouped) {
+        hasResults = true;
+        var secDiv = document.createElement("div");
+        secDiv.style.cssText = "padding:8px 16px 4px;font-size:.62rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--faint);border-top:1px solid var(--border-soft);";
+        secDiv.textContent = sec;
+        this.resultsEl.appendChild(secDiv);
+        grouped[sec].forEach(function (item) {
+          var row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;border-radius:0;transition:background .1s;";
+          row.innerHTML =
+            '<span style="flex:1;font-size:.88rem;font-weight:600">' + item.label + '</span>' +
+            '<kbd style="font-family:var(--mono);font-size:.65rem;padding:2px 8px;border:1px solid var(--border);border-radius:4px;background:var(--bg2);color:var(--muted)">' + item.keys + '</kbd>';
+          row.onmouseenter = function () { row.style.background = "var(--accent-soft)"; };
+          row.onmouseleave = function () { row.style.background = "transparent"; };
+          row.onclick = function () { item.action(); VL.cmd.close(); };
+          this.resultsEl.appendChild(row);
+        }, this);
+      }
+      if (!hasResults) {
+        var empty = document.createElement("div");
+        empty.style.cssText = "padding:24px;text-align:center;color:var(--muted);font-size:.85rem";
+        empty.textContent = "No commands match \"" + q + "\"";
+        this.resultsEl.appendChild(empty);
+      }
+    },
+
+    onKeydown: function (e) {
+      if (e.key === "Escape") { this.close(); return; }
+      if (e.key === "Enter") {
+        var first = this.resultsEl.querySelector("[onclick]");
+        if (first) { first.click(); }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        var rows = Array.from(this.resultsEl.querySelectorAll("[onclick]"));
+        var active = this.resultsEl.querySelector(".vl-cmd-active");
+        var idx = active ? rows.indexOf(active) : -1;
+        if (e.key === "ArrowDown") idx = (idx + 1) % rows.length;
+        else idx = (idx - 1 + rows.length) % rows.length;
+        rows.forEach(function (r) { r.classList.remove("vl-cmd-active"); r.style.background = ""; });
+        rows[idx].classList.add("vl-cmd-active");
+        rows[idx].style.background = "var(--accent-soft)";
+        rows[idx].scrollIntoView({ block: "nearest" });
+      }
+    },
+
+    // Theme cycling: dark -> light -> system -> dark
+    cycle: function () {
+      var s = VL.settings.get();
+      var themes = ["dark", "light", "system"];
+      var current = s.theme || "dark";
+      var idx = themes.indexOf(current);
+      var next = themes[(idx + 1) % themes.length];
+      VL.settings.set({ theme: next });
+      var labels = { dark: "Dark 🌙", light: "Light ☀️", system: "System 🖥️" };
+      VL.ui.toast(labels[next] + " theme applied");
+    }
+  };
+
+  // Simple toast notification system
+  VL.ui.toast = function (msg) {
+    var existing = document.getElementById("vl-toast");
+    if (existing) existing.remove();
+    var t = document.createElement("div");
+    t.id = "vl-toast";
+    t.style.cssText =
+      "position:fixed;bottom:90px;left:50%;transform:translateX(-50%);z-index:80;" +
+      "padding:12px 20px;border-radius:999px;border:1px solid var(--border);" +
+      "background:color-mix(in srgb, var(--card) 95%, transparent);backdrop-filter:blur(12px);" +
+      "color:var(--text);font-size:.85rem;font-weight:600;box-shadow:var(--shadow-lg);" +
+      "animation:toast-in .25s var(--ease) both;";
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () {
+      t.style.animation = "toast-out .2s var(--ease) both forwards";
+      setTimeout(function () { t.remove(); }, 200);
+    }, 2500);
+  };
+
+  // Add toast animation keyframes
+  (function () {
+    var style = document.createElement("style");
+    style.textContent =
+      "@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }" +
+      "@keyframes toast-out { from { opacity: 1; transform: translateX(-50%) translateY(0); } to { opacity: 0; transform: translateX(-50%) translateY(20px); } }";
+    document.head.appendChild(style);
+  })();
+
+  // Initialize command palette on load
+  window.addEventListener("load", function () { VL.cmd.init(); });
+
+  /* ---- IndexedDB offline queue persistence ---- */
+  VL.offlineQueue = {
+    DB_NAME: "videolab_offline",
+    DB_VERSION: 1,
+    STORE_NAME: "jobs",
+    db: null,
+
+    open: function () {
+      return new Promise(function (resolve, reject) {
+        if (VL.offlineQueue.db) { resolve(VL.offlineQueue.db); return; }
+        var req = indexedDB.open(VL.offlineQueue.DB_NAME, VL.offlineQueue.DB_VERSION);
+        req.onerror = function () { reject(req.error); };
+        req.onsuccess = function () {
+          VL.offlineQueue.db = req.result;
+          resolve(VL.offlineQueue.db);
+        };
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(VL.offlineQueue.STORE_NAME)) {
+            var store = db.createObjectStore(VL.offlineQueue.STORE_NAME, { keyPath: "id", autoIncrement: true });
+            store.createIndex("state", "state", { unique: false });
+            store.createIndex("created", "created", { unique: false });
+          }
+        };
+      });
+    },
+
+    saveJob: function (job) {
+      return VL.offlineQueue.open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(VL.offlineQueue.STORE_NAME, "readwrite");
+          var store = tx.objectStore(VL.offlineQueue.STORE_NAME);
+          // Strip non-serializable properties
+          var serializable = {
+            url: job.url,
+            filename: job.filename,
+            title: job.title,
+            thumbnail: job.thumbnail,
+            expected: job.expected,
+            platform: job.platform,
+            status: job.status,
+            state: job.state,
+            loaded: job.loaded,
+            total: job.total,
+            resumable: job.resumable,
+            quality: job.quality,
+            format: job.format,
+            created: job.created || Date.now()
+          };
+          var req = job.id && job.id.indexOf("job-") === 0 ? store.put(serializable) : store.add(serializable);
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      });
+    },
+
+    getAllJobs: function () {
+      return VL.offlineQueue.open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(VL.offlineQueue.STORE_NAME, "readonly");
+          var store = tx.objectStore(VL.offlineQueue.STORE_NAME);
+          var req = store.getAll();
+          req.onsuccess = function () { resolve(req.result || []); };
+          req.onerror = function () { reject(req.error); };
+        });
+      });
+    },
+
+    removeJob: function (id) {
+      return VL.offlineQueue.open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(VL.offlineQueue.STORE_NAME, "readwrite");
+          var store = tx.objectStore(VL.offlineQueue.STORE_NAME);
+          var req = store.delete(id);
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { reject(req.error); };
+        });
+      });
+    },
+
+    clear: function () {
+      return VL.offlineQueue.open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(VL.offlineQueue.STORE_NAME, "readwrite");
+          var store = tx.objectStore(VL.offlineQueue.STORE_NAME);
+          var req = store.clear();
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { reject(req.error); };
+        });
+      });
+    },
+
+    // Restore queued jobs on page load
+    restore: function () {
+      return VL.offlineQueue.getAllJobs().then(function (jobs) {
+        if (!jobs.length) return;
+        var restored = 0;
+        jobs.forEach(function (job) {
+          // Only restore queued/paused jobs (not active ones which were in-flight)
+          if (job.state === "queued" || job.state === "paused") {
+            VL.downloads.enqueue({
+              url: job.url,
+              filename: job.filename,
+              title: job.title,
+              thumbnail: job.thumbnail,
+              expected: job.expected,
+              platform: job.platform,
+              status: job.status,
+              quality: job.quality,
+              format: job.format
+            }).then(function () {
+              VL.offlineQueue.removeJob(job.id);
+              restored++;
+            }).catch(function () { /* failed to restore */ });
+          } else if (job.state === "downloading") {
+            // In-flight jobs likely completed or failed - clean them up
+            VL.offlineQueue.removeJob(job.id);
+          }
+        });
+        if (restored) VL.ui.toast(restored + " download" + (restored > 1 ? "s" : "") + " restored from offline queue");
+      });
+    }
+  };
+
+  // Auto-save active jobs to IndexedDB
+  var originalEnqueue = VL.downloads.enqueue;
+  VL.downloads.enqueue = function (opts) {
+    var promise = originalEnqueue.call(this, opts);
+    promise.then(function () { /* success - job will be removed on completion */ })
+      .catch(function () { /* error - job stays in IndexedDB */ });
+    return promise;
+  };
+
+  // Persist job state changes
+  var originalPause = VL.downloads.pause;
+  VL.downloads.pause = function (id) {
+    originalPause.call(this, id);
+    var job = jobs.find(function (j) { return j.id === id; });
+    if (job) VL.offlineQueue.saveJob(job);
+  };
+  var originalResume = VL.downloads.resume;
+  VL.downloads.resume = function (id) {
+    originalResume.call(this, id);
+    var job = jobs.find(function (j) { return j.id === id; });
+    if (job) VL.offlineQueue.saveJob(job);
+  };
+  var originalCancel = VL.downloads.cancel;
+  VL.downloads.cancel = function (id) {
+    originalCancel.call(this, id);
+    VL.offlineQueue.removeJob(id);
+  };
+
+  // Restore on load
+  window.addEventListener("load", function () { VL.offlineQueue.restore(); });
 
   return VL;
 })();

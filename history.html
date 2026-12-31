@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download History — VideoLab</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#090c12">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="css/shared.css?v=15">
+</head>
+<body data-active="hub">
+<header class="topnav"><a class="logo" href="index.html"><span class="logo-icon">▶</span><span>VideoLab</span><em>history</em></a>
+<nav><a href="index.html">Hub</a><a href="youtube.html">YouTube</a><a href="facebook.html">Facebook/IG</a><a href="others.html">Others</a><a href="admin.html">Admin</a></nav></header>
+<main>
+<section class="card">
+<h3 class="section-label" style="margin-top:0">Download History</h3>
+<p class="hint">All downloads from this browser. Click a row to re-download.</p>
+<div class="editor" style="margin-bottom:14px; flex-wrap:wrap; gap:10px">
+<input id="hist-search" type="text" placeholder="Filter by name, platform, extension..." style="flex:1; min-width:200px; padding:12px 14px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:.95rem; font-family:var(--font);">
+<select id="hist-platform" class="select" style="max-width:160px">
+<option value="">All platforms</option>
+<option value="youtube">YouTube</option>
+<option value="meta">Meta (FB/IG)</option>
+<option value="tiktok">TikTok</option>
+<option value="x">X/Twitter</option>
+<option value="link">Direct link</option>
+<option value="local">Local file</option>
+<option value="other">Other</option>
+</select>
+<button id="hist-clear" class="btn" type="button" style="background:var(--danger); border-color:transparent; color:#fff">Clear history</button>
+</div>
+<div style="overflow-x:auto">
+<table class="log-table" id="hist-table">
+<thead><tr><th>Name</th><th>Platform</th><th>Ext</th><th>Size</th><th>Date</th><th>Action</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<div id="hist-empty" class="hint" style="text-align:center; padding:40px; display:none">No downloads yet.</div>
+</section>
+</main>
+<footer class="footer" id="vl-footer"></footer>
+<script src="js/shared.js?v=15"></script>
+<script src="js/history.js?v=15"></script>
+<script>VL.ui.chrome('Hub');</script>
+</body>
+</html>

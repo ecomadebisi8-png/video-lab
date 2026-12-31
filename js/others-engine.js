@@ -4,6 +4,32 @@
   var S = { mode: "video", data: null, localFile: null, localURL: null, P: null };
   var $ = function (id) { return document.getElementById(id); };
 
+  // Handle re-download from history page
+  var rd = sessionStorage.getItem("vl_history_redownload");
+  if (rd) {
+    sessionStorage.removeItem("vl_history_redownload");
+    try {
+      var rdData = JSON.parse(rd);
+      if (rdData && rdData.url) {
+        var plat = rdData.platform || "other";
+        var targetTab = "tab-api";
+        var inputEl = "ot-api-url";
+        if (plat === "link") { targetTab = "tab-link"; inputEl = "ot-url"; }
+        else if (plat === "local") { targetTab = "tab-local"; }
+        else if (["youtube", "meta"].includes(plat)) { /* handled by their engines */ }
+        if (targetTab && document.getElementById(targetTab)) {
+          document.querySelector('.tab[data-tab="' + targetTab.replace("tab-", "") + '"]').click();
+          setTimeout(function () {
+            if ($(inputEl)) {
+              $(inputEl).value = rdData.url;
+              VL.state.show($("ot-state"), "success", "Loaded from history — hit Inspect.");
+            }
+          }, 100);
+        }
+      }
+    } catch (e) {}
+  }
+
   // ---- tabs ----
   document.querySelectorAll(".tab").forEach(function (t) {
     t.onclick = function () {

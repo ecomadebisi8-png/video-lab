@@ -8,6 +8,7 @@
     $("set-quality").value = s.defaultQuality;
     $("set-audio").value = s.audioFormat;
     $("set-provider").value = s.provider;
+    $("set-theme").value = s.theme || "dark";
     $("set-endpoint").value = localStorage.getItem("vl_api_endpoint") || "";
   }
 
@@ -16,6 +17,7 @@
       defaultQuality: $("set-quality").value,
       audioFormat: $("set-audio").value,
       provider: $("set-provider").value,
+      theme: $("set-theme").value,
     });
     var ep = $("set-endpoint").value.trim();
     if (ep) VL.api.setEndpoint(ep);

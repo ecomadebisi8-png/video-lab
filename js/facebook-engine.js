@@ -5,6 +5,24 @@
   var S = { mode: "video", data: null, selected: null, P: null };
 
   var $ = function (id) { return document.getElementById(id); };
+
+  // Handle re-download from history page
+  var rd = sessionStorage.getItem("vl_history_redownload");
+  if (rd) {
+    sessionStorage.removeItem("vl_history_redownload");
+    try {
+      var rdData = JSON.parse(rd);
+      if (rdData && rdData.url && rdData.platform === "meta") {
+        setTimeout(function () {
+          if ($("fb-url")) {
+            $("fb-url").value = rdData.url;
+            VL.state.show($("fb-state"), "success", "Loaded from history — hit Inspect.");
+          }
+        }, 100);
+      }
+    } catch (e) {}
+  }
+
   function isMeta(u) { return VL.validators.meta(u); }
 
   function load() {
