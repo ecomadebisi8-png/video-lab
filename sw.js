@@ -1,7 +1,6 @@
 /* VideoLab service worker — offline app shell (network-first for API calls).
-   The shell is small on purpose: if the cache serves a stale file, the ?v=9
-   query strings on every asset force a fresh fetch on the next load. */
-var CACHE = "videolab-shell-v1";
+   Bump CACHE version on every deploy to force fresh shell. */
+var CACHE = "videolab-shell-v2";
 var SHELL = [
   "./",
   "./index.html",
@@ -51,13 +50,23 @@ self.addEventListener("fetch", function (e) {
   var url = new URL(req.url);
   if (url.origin !== location.origin) return; // never touch provider/worker traffic
 
-  // navigation: cache-first shell fallback so the app opens offline
+  // navigation: network-first for HTML so new pages (history.html) appear immediately
   if (req.mode === "navigate") {
     e.respondWith(
-      fetch(req).catch(function () { return caches.match("./index.html"); })
+      fetch(req)
+        .then(function (res) {
+          if (res.ok) {
+            var copy = res.clone();
+            caches.open(CACHE).then(function (c) { c.put(req, copy); });
+          }
+          return res;
+        })
+        .catch(function () { return caches.match("./index.html"); })
     );
     return;
   }
+  
+  // static assets: cache-first
   e.respondWith(
     caches.match(req).then(function (hit) {
       if (hit) return hit;
