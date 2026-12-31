@@ -28,17 +28,17 @@
   }
 
   // innerHTML is only ever built from esc()'d values below (plain text, no markup allowed through)
-    function esc(s) {
-          var amp = String.fromCharCode(38); // &
-          var lt = String.fromCharCode(60), gt = String.fromCharCode(62);
-          var quot = String.fromCharCode(34), apos = String.fromCharCode(39);
-          return String(s == null ? "" : s)
-            .split(amp).join(amp + "amp;")
-            .split(lt).join(amp + "lt;")
-            .split(gt).join(amp + "gt;")
-            .split(quot).join(amp + "quot;")
-            .split(apos).join(amp + "#39;");
-        }
+  function esc(s) {
+    var amp = String.fromCharCode(38); // &
+    var lt = String.fromCharCode(60), gt = String.fromCharCode(62);
+    var quot = String.fromCharCode(34), apos = String.fromCharCode(39);
+    return String(s == null ? "" : s)
+      .split(amp).join(amp + "amp;")
+      .split(lt).join(amp + "lt;")
+      .split(gt).join(amp + "gt;")
+      .split(quot).join(amp + "quot;")
+      .split(apos).join(amp + "#39;");
+  }
 
   function rows(box, cols, items) {
     var tb = $(box).querySelector("tbody");
@@ -152,5 +152,28 @@
   $("adm-lock").onclick = function () { setToken(""); showGate("Locked — token cleared from this tab."); };
   $("adm-f-apply").onclick = loadLogs;
 
-  if (token()) unlock(); // a refresh mid-session stays unlocked
+  // Auto-unlock on page load: try each stored token (comma-separated)
+  var stored = token();
+  if (stored) {
+    var storedTokens = stored.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    tryStored(0);
+  }
+
+  function tryStored(i) {
+    if (i >= storedTokens.length) return; // give up silently, user will enter manually
+    var t = storedTokens[i];
+    setToken(t);
+    fetch(VL.api.origin() + "/api/v1/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+      body: JSON.stringify({ token: t }),
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.status === "ok") {
+        $("gate").hidden = true;
+        Promise.all([loadSummary(), loadLogs()]);
+      } else {
+        tryStored(i + 1);
+      }
+    }).catch(function () { tryStored(i + 1); });
+  }
 })();
