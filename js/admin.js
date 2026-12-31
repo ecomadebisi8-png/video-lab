@@ -117,18 +117,32 @@
   }
 
   function unlock() {
-    var t = $("adm-token").value.trim();
-    if (!t) return;
-    setToken(t);
-    fetch(VL.api.origin() + "/api/v1/admin/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
-      body: JSON.stringify({ token: t }),
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (j.status !== "ok") throw new Error(j.error || "rejected");
-      $("gate").hidden = true;
-      return Promise.all([loadSummary(), loadLogs()]);
-    }).catch(function (e) { showGate("Unlock failed: " + (e.message || "wrong token")); });
+    var raw = $("adm-token").value.trim();
+    if (!raw) return;
+    // Support multiple tokens (comma-separated) - try each until one works
+    var tokens = raw.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    tryNext(0);
+
+    function tryNext(i) {
+      if (i >= tokens.length) {
+        showGate("Unlock failed: none of the provided tokens worked");
+        return;
+      }
+      var t = tokens[i];
+      setToken(t);
+      fetch(VL.api.origin() + "/api/v1/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+        body: JSON.stringify({ token: t }),
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j.status !== "ok") throw new Error(j.error || "rejected");
+        $("gate").hidden = true;
+        return Promise.all([loadSummary(), loadLogs()]);
+      }).catch(function (e) {
+        // Try next token
+        tryNext(i + 1);
+      });
+    }
   }
 
   $("adm-open").onclick = unlock;
